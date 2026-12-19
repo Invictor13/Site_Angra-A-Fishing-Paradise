@@ -1,16 +1,17 @@
-import {DoubleSide,InstancedBufferAttribute,InstancedMesh,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
+import {DoubleSide,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
 import {bedHeight,chunkSize,oceanHabitat,randomAt} from './seabed-field.js';
 import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
-const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6};
+const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12};
+export const encounterLimits=limits;
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
     side:r*cos(i*2.39996),height:.62*r*sin(i*2.39996)};
 });
-const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34};
+const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52};
 
 // Projected diameter as a fraction of viewport height, with hysteresis.
 export function marineLevel(previous,span){
@@ -94,6 +95,17 @@ export class Encounters{
     this.shadows=new InstancedMesh(new PlaneGeometry(1,1).rotateX(-PI/2),shade,80);
     this.shadows.frustumCulled=false;
     group.add(this.shadows);
+    // Sand puffs for the preguari's hop: a tiny pool of fading discs.
+    this.puffs=[];
+    const puffGeometry=new PlaneGeometry(1,1).rotateX(-PI/2);
+    for(let i=0;i<6;i++){
+      const mesh=new Mesh(puffGeometry,new MeshBasicMaterial({
+        color:0xd9c69c,transparent:true,opacity:0,depthWrite:false}));
+      mesh.visible=false;
+      mesh.renderOrder=3;
+      group.add(mesh);
+      this.puffs.push({mesh,t:1});
+    }
     this.batches={};
     for(const [name,n] of Object.entries(limits)){
       const material=new MeshStandardMaterial({vertexColors:true,side:DoubleSide,roughness:roughness[name]??.46});
@@ -139,6 +151,13 @@ export class Encounters{
     mesh.boundingSphere.expandByPoint(p.position);
     const data=mesh.userData;
     data.margin=Math.max(data.margin,size*(batch.radius+.15));
+  }
+  spawnPuff(x,y,z){
+    const puff=this.puffs.find(p=>p.t>=1);
+    if(!puff)return;
+    puff.t=0;
+    puff.mesh.position.set(x,y+this.level+.02,z);
+    puff.mesh.visible=true;
   }
   swim(name,route,time,eye){
     const {x,z,depth,heading,angle=0}=route;
@@ -205,7 +224,10 @@ export class Encounters{
       if(slope>.69)continue;
       const eco=rock?null:oceanHabitat(u,v,-y,slope);
       const hard=rock || (eco && eco.weights.granite+eco.weights.reef>r(4));
-      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:['star','siri','star','puffer'];
+      const soft=['star','siri','star','puffer'];
+      // Preguiari (Strombus pugilis) pasta em areia entre 1 e 6,5 m.
+      if(y<=-1&&y>=-6.5)soft.push('preguari','preguari','star');
+      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:soft;
       const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
       if(rocks.some(o=>hypot(o.x-u,o.z-v)<o.reach+.08))continue;
@@ -216,6 +238,8 @@ export class Encounters{
   }
   update(camera,time,level,immersed=true){
     this.level=level;
+    const dt=Math.min(.06,Math.max(0,time-(this.prevTime??time)));
+    this.prevTime=time;
     const eye=camera.position,preview=camera.userData?.encounter;
     this.surface.begin(preview?.t??time,immersed,preview?.name);
     this.eye=eye;
@@ -251,12 +275,43 @@ export class Encounters{
         const u=s.x+step*cos(s.phase),v=s.z-step*sin(s.phase);
         const y=mobile?this.relief.groundAt(u,v):s.y;
         const size=s.size*Math.min(1,(range-d)/2);
+        let px=u,pz=v,py=y,sink=.004;
+        if(s.name==='preguari'){
+          // Quase sempre parado, meio enterrado. De tempos em tempos anda
+          // AOS PULOS (o opérculo em foice empurra a concha), com poeira de
+          // areia na saída e na chegada; jogador colado = pulo de fuga.
+          sink=.014;
+          const hop=s.hop??={t:-1,next:time+3+s.phase*2.7,dx:1,dz:0,dist:.07};
+          s.hop=hop;
+          if(hop.t<0&&(d<1.1||time>=hop.next)){
+            let dx=cos(s.phase),dz=-sin(s.phase);
+            hop.dist=.07;
+            if(d<1.1){
+              const m=hypot(s.x-eye.x,s.z-eye.z)||1;
+              dx=(s.x-eye.x)/m; dz=(s.z-eye.z)/m; hop.dist=.17;
+            }
+            hop.dx=dx; hop.dz=dz; hop.t=0;
+            this.spawnPuff(s.x,s.y,s.z);
+          }
+          if(hop.t>=0){
+            hop.t+=dt/.42;
+            const p=Math.min(1,hop.t);
+            px=s.x+hop.dx*hop.dist*p;
+            pz=s.z+hop.dz*hop.dist*p;
+            py=this.relief.groundAt(px,pz)+sin(p*PI)*.045;
+            if(p>=1){
+              s.x=px; s.z=pz; s.y=this.relief.groundAt(px,pz);
+              hop.t=-1; hop.next=time+9+(s.phase*7)%11;
+              this.spawnPuff(px,s.y,pz);
+            }
+          }else{px=s.x; pz=s.z; py=s.y;}
+        }
         if(puffer){
           this.put(s.name,u,y+.62+.12*cos(a),v,size*(1+.38*Math.max(0,1-d/1.6)),s.phase+PI/2+.4*sin(a),0,0,s);
         }else{
           const pitch=-Math.atan(s.dx*sin(s.phase)+s.dz*cos(s.phase));
           const roll=Math.atan((s.dx*cos(s.phase)-s.dz*sin(s.phase))*cos(pitch));
-          this.put(s.name,u,y-.004,v,size,s.phase,pitch,roll,s);
+          this.put(s.name,px,py-sink,pz,size,s.phase,pitch,roll,s);
           if(d<6){
             this.pose.position.y+=.012;
             this.pose.scale.setScalar(size*(s.name==='urchin'?.29:.39)*Math.min(1,6-d));
@@ -265,6 +320,14 @@ export class Encounters{
           }
         }
       }
+    }
+    for(const puff of this.puffs){
+      if(puff.t>=1){puff.mesh.visible=false; continue;}
+      puff.t+=dt/.8;
+      const t=Math.min(1,puff.t);
+      puff.mesh.scale.setScalar(.09+.3*t);
+      puff.mesh.material.opacity=.32*(1-t);
+      puff.mesh.visible=t<1;
     }
     this.shadows.visible=this.shadows.count>0;
     if(this.shadows.visible)this.shadows.instanceMatrix.needsUpdate=true;
