@@ -91,6 +91,39 @@ function assembleBarracuda(scene) {
   barracuda.name = 'barracuda';
   return barracuda;
 }
+function assembleRobalo(scene) {
+  scene.updateMatrixWorld(true);
+  const byMaterial = new Map();
+  scene.traverse(obj => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    // O GLB já nasce com 0,85 m; só gira a cabeça de +X para a frente +Z.
+    g.rotateY(-Math.PI / 2);
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') g.deleteAttribute(key);
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (!byMaterial.has(mat)) byMaterial.set(mat, []);
+    byMaterial.get(mat).push(g);
+  });
+  const materials = [];
+  const parts = [];
+  for (const [mat, geos] of byMaterial) {
+    materials.push(mat);
+    parts.push(geos.length === 1 ? geos[0] : mergeGeometries(geos, false));
+  }
+  const merged = mergeGeometries(parts, true);
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  const robalo = new Mesh(merged, materials.length === 1 ? materials[0] : materials);
+  robalo.name = 'robalo';
+  return robalo;
+}
 const coralGarden = ['Coral_Roseta','Coral_Ramos','Coral_Placa','Gorgonia_Solar','Rocha_Estrato','Coral_Colonia','Coral_Tubos','Rocha_Bloco'];
 const wall = ['Rocha_Estrato','Rocha_Bloco','Esponja_Lanterna','Gorgonia_Solar','Coral_Tubos','Rocha_Espigao'];
 const abyss = ['Rocha_Estrato','Rocha_Bloco','Rocha_Espigao','Esponja_Lanterna','Gorgonia_Solar'];
@@ -128,18 +161,26 @@ export class ProceduralSeabed {
         const assets=[];
         for(let i=0;i<sources.length;i+=2){
           const pair=sources.slice(i,i+2);
-          assets.push(...await Promise.all(pair.map(bytes=>loader.parseAsync(bytes.buffer,''))));
+          assets.push(...await Promise.all(pair.map(bytes=>bytes?loader.parseAsync(bytes.buffer,''):null)));
           await new Promise(resolve=>setTimeout(resolve,0));
         }
         return assets;
       };
       this.loading = parse().then(async assets => {
         this.templates = new Map();
-        for (const { scene } of assets) {
+        for (const asset of assets) {
+          if (!asset) continue;
+          const { scene } = asset;
           if (scene.getObjectByName('Barracuda') && !scene.getObjectByName('barracuda')) {
             const barracuda = assembleBarracuda(scene);
             this.templates.set('barracuda', barracuda);
             this.underwater.shadeScene(barracuda);
+            continue;
+          }
+          if (scene.getObjectByName('Robalo_Body') && !this.templates.has('robalo')) {
+            const robalo = assembleRobalo(scene);
+            this.templates.set('robalo', robalo);
+            this.underwater.shadeScene(robalo);
             continue;
           }
           scene.traverse(object => { if (object.isMesh) this.templates.set(object.name, object); });
