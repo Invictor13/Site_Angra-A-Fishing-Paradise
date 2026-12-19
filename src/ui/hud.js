@@ -59,6 +59,15 @@ export function createHud() {
   const journalBtn = el('hud-journal-btn');
   const journalSub = journalBtn?.querySelector('small');
   const pauseBtn = el('hud-pause-btn');
+  const fsBtn = el('hud-fullscreen-btn');
+  const syncFullscreen = () => fsBtn?.classList.toggle('is-full', Boolean(document.fullscreenElement));
+  fsBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.()?.catch?.(() => {});
+  });
+  document.addEventListener?.('fullscreenchange', syncFullscreen);
+  syncFullscreen();
 
   const slots = Array.from({ length: 9 }, (_, index) => {
     const slot = document.createElement('li');
