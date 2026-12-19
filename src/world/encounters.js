@@ -4,14 +4,21 @@ import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
-const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12};
+const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6};
 export const encounterLimits=limits;
+// Siri-azul (Callinectes): faixas de distância (m), tempos (s) e a
+// profundidade do enterro (fração do tamanho) da exibição de ameaça.
+export const siriBehavior={threatRange:1.5,buryRange:.8,threatTime:1.4,buryDepth:.07,buriedMin:4,buriedVar:4};
+// Linguado: distância que dispara a fuga (m) e o salto ondulante (m, s).
+export const linguadoBehavior={fleeRange:2.5,fleeDistance:3.4,fleeTime:1.6};
+// Ermitão: distância que o fecha na concha e a que o deixa sair (m, s).
+export const ermitaoBehavior={shutRange:1,recoverRange:1.8,maxShut:6};
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
     side:r*cos(i*2.39996),height:.62*r*sin(i*2.39996)};
 });
-const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52};
+const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55};
 
 // Projected diameter as a fraction of viewport height, with hysteresis.
 export function marineLevel(previous,span){
@@ -227,6 +234,10 @@ export class Encounters{
       const soft=['star','siri','star','puffer'];
       // Preguiari (Strombus pugilis) pasta em areia entre 1 e 6,5 m.
       if(y<=-1&&y>=-6.5)soft.push('preguari','preguari','star');
+      // Linguado descansa camuflado no fundo mole, de 1 a 8 m.
+      if(y<=-1&&y>=-8)soft.push('linguado','linguado');
+      // Ermitão ocupa conchas vazias no fundo mole raso, perto do preguiari.
+      if(y<=-1.2&&y>=-6)soft.push('ermitao');
       const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:soft;
       const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
@@ -275,7 +286,94 @@ export class Encounters{
         const u=s.x+step*cos(s.phase),v=s.z-step*sin(s.phase);
         const y=mobile?this.relief.groundAt(u,v):s.y;
         const size=s.size*Math.min(1,(range-d)/2);
-        let px=u,pz=v,py=y,sink=.004;
+        let px=u,pz=v,py=y,sink=.004,yaw=s.phase,tilt=0,sway=0;
+        if(s.name==='siri'){
+          // Siri-azul: o passo genérico vira nado lateral em arranques.
+          // Perto do jogador ele para, encara e ergue as garras em
+          // exibição de ameaça; se insistirem, cava e se enterra
+          // deixando só olhos e garras de fora, até a barra limpar.
+          const cfg=siriBehavior;
+          const st=s.siri??={mode:'roam',t:0,calm:0,rest:6};
+          s.siri=st; st.t+=dt;
+          const burst=.35+.65*Math.pow(.5+.5*sin(time*.45+s.phase*2),2);
+          const off=.16*sin(a)*burst;
+          px=s.x+off*cos(s.phase); pz=s.z-off*sin(s.phase);
+          py=this.relief.groundAt(px,pz);
+          if(st.mode==='roam'){
+            if(d<cfg.threatRange&&time>st.calm){st.mode='threat'; st.t=0;}
+          }else if(st.mode==='threat'){
+            px=s.x; pz=s.z; py=s.y+.015;
+            yaw=Math.atan2(eye.x-px,eye.z-pz);
+            tilt=-.48*Math.min(1,st.t*3);
+            if(d<cfg.buryRange||st.t>cfg.threatTime){
+              st.mode='bury'; st.t=0; this.spawnPuff(s.x,s.y,s.z);
+            }else if(d>cfg.threatRange+.7){st.mode='roam'; st.calm=time+1;}
+          }else if(st.mode==='bury'||st.mode==='buried'){
+            px=s.x; pz=s.z; py=s.y;
+            const p=st.mode==='bury'?Math.min(1,st.t/.9):1;
+            sink=.004+p*cfg.buryDepth*size;
+            if(st.mode==='bury'&&p>=1){
+              st.mode='buried'; st.t=0;
+              st.rest=cfg.buriedMin+(s.phase*13)%cfg.buriedVar;
+            }
+            if(st.mode==='buried'&&st.t>=st.rest){st.mode='emerge'; st.t=0;}
+          }else{
+            px=s.x; pz=s.z; py=s.y;
+            sink=.004+(1-Math.min(1,st.t/.8))*cfg.buryDepth*size;
+            if(st.t>=.8){st.mode='roam'; st.calm=time+2.5;}
+          }
+        }
+        if(s.name==='ermitao'){
+          // Ermitão: passeia devagar com a concha emprestada e se
+          // fecha dentro dela quando o jogador encosta; reabre com
+          // a barra limpa (ou por teimosia, no teto de tempo).
+          const cfg=ermitaoBehavior;
+          const st=s.hermit??={mode:'wander',t:0};
+          s.hermit=st; st.t+=dt;
+          if(st.mode==='wander'){
+            const off=.11*sin(s.phase+time*.3);
+            px=s.x+off*cos(s.phase); pz=s.z-off*sin(s.phase);
+            py=this.relief.groundAt(px,pz);
+            if(d<cfg.shutRange){st.mode='shut'; st.t=0;}
+          }else{
+            px=s.x; pz=s.z; py=s.y;
+            sink=.004+Math.min(1,st.t/.3)*.02*size;
+            if((st.t>3&&d>cfg.recoverRange)||st.t>cfg.maxShut){st.mode='wander'; st.t=0;}
+          }
+        }
+        if(s.name==='linguado'){
+          // Linguado: some na areia até o jogador quase pisar nele;
+          // aí foge ondulando alguns metros e volta a se assentar.
+          const cfg=linguadoBehavior;
+          const st=s.flat??={mode:'rest',t:0,calm:0,fx:1,fz:0};
+          s.flat=st; st.t+=dt;
+          sink=.012;
+          if(st.mode==='rest'){
+            px=s.x; pz=s.z; py=s.y;
+            if(d<cfg.fleeRange&&time>st.calm){
+              const m=hypot(s.x-eye.x,s.z-eye.z)||1;
+              st.fx=(s.x-eye.x)/m; st.fz=(s.z-eye.z)/m;
+              st.mode='flee'; st.t=0; this.spawnPuff(s.x,s.y,s.z);
+            }
+          }else if(st.mode==='flee'){
+            const p=Math.min(1,st.t/cfg.fleeTime),e=1-(1-p)*(1-p);
+            const wig=sin(p*PI*5)*.14*(1-p);
+            px=s.x+st.fx*cfg.fleeDistance*e-st.fz*wig;
+            pz=s.z+st.fz*cfg.fleeDistance*e+st.fx*wig;
+            py=this.relief.groundAt(px,pz)+sin(p*PI)*.16+sin(p*PI*6)*.03;
+            yaw=Math.atan2(st.fx,st.fz);
+            sway=sin(p*PI*6)*.3;
+            sink=.002;
+            if(p>=1){
+              s.x=px; s.z=pz; s.y=this.relief.groundAt(px,pz);
+              st.mode='settle'; st.t=0; this.spawnPuff(px,s.y,pz);
+            }
+          }else{
+            px=s.x; pz=s.z; py=s.y;
+            sink=.002+Math.min(1,st.t/.8)*.01;
+            if(st.t>=.8){st.mode='rest'; st.calm=time+3;}
+          }
+        }
         if(s.name==='preguari'){
           // Quase sempre parado, meio enterrado. De tempos em tempos anda
           // AOS PULOS (o opérculo em foice empurra a concha), com poeira de
@@ -309,9 +407,9 @@ export class Encounters{
         if(puffer){
           this.put(s.name,u,y+.62+.12*cos(a),v,size*(1+.38*Math.max(0,1-d/1.6)),s.phase+PI/2+.4*sin(a),0,0,s);
         }else{
-          const pitch=-Math.atan(s.dx*sin(s.phase)+s.dz*cos(s.phase));
-          const roll=Math.atan((s.dx*cos(s.phase)-s.dz*sin(s.phase))*cos(pitch));
-          this.put(s.name,px,py-sink,pz,size,s.phase,pitch,roll,s);
+          const pitch=-Math.atan(s.dx*sin(s.phase)+s.dz*cos(s.phase))+tilt;
+          const roll=Math.atan((s.dx*cos(s.phase)-s.dz*sin(s.phase))*cos(pitch))+sway;
+          this.put(s.name,px,py-sink,pz,size,yaw,pitch,roll,s);
           if(d<6){
             this.pose.position.y+=.012;
             this.pose.scale.setScalar(size*(s.name==='urchin'?.29:.39)*Math.min(1,6-d));

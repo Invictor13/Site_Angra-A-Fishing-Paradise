@@ -193,6 +193,24 @@ export function marineGeometry(name,detail=1){
     }
     g.oval(0,0,-.174,.009,.046,.054,0xbca045);
     g.oval(0,-.013,.163,.026,.012,.011,0x91593e);
+  }else if(name==='linguado'){
+    // Linguado: corpo oval MUITO achatado sobre a areia, os dois olhos
+    // no lado de cima e a borda em franjas. A cor é um mosqueado de
+    // areia (três tons sorteados por vértice) — a camuflagem é a
+    // própria pintura. +Z é a cabeça.
+    const prof=[[-.170,.001],[-.155,.048],[-.115,.082],[-.050,.099],[.020,.102],
+      [.080,.090],[.130,.068],[.160,.038],[.175,.001]];
+    g.loft(prof.length,20,(i,a)=>{
+      const [z,w]=prof[i];
+      const frill=1+.07*sin(z*46+1.3);
+      const x=cos(a)*w*frill;
+      const y=.013+sin(a)*.0105*(.35+.65*w/.102);
+      const m=randomAt(Math.round((x+.21)*46),Math.round((z+.21)*46),918);
+      const hex=m>.74?0x8a6f4d:m>.42?0xb59a68:0xcdb380;
+      return [x,y,z,hex,.82+.18*sin(a)];
+    });
+    // Os dois olhos no lado de cima, perto da cabeça.
+    for(const s of [-1,1])g.oval(s*.027,.0245,.104,.0085,.006,.0085,0x17130e,6);
   }else if(name==='preguari'){
     // Strombus pugilis: uma espira curta de voltas crescentes sobre a
     // grande volta do corpo, terminando no lábio externo alargado.
@@ -217,6 +235,54 @@ export function marineGeometry(name,detail=1){
       const r=.030-i*.0045;
       return [cos(a)*r,.034+sin(a)*r*.8,.057+i*.004,0xf0c08a,.9+.1*sin(a)];
     });
+  }else if(name==='ermitao'){
+    // Ermitão: a concha é a do preguiari (mesma espira, tons mais
+    // avermelhados), inclinada com a abertura para baixo e para a
+    // frente; o caranguejinho — garras, olhos, pernas e antenas —
+    // sai pela abertura. Geometria única e mesclada, como todos
+    // os encontros de cenário.
+    const profile=[
+      [-.052,.0015,0x74452a],[-.047,.006,0x814f2c],[-.040,.0105,0x8f5a30],
+      [-.032,.015,0x9c6334],[-.023,.020,0xa96e39],[-.013,.026,0xb3783f],
+      [-.002,.033,0xbd8147],[.009,.039,0xc78d50],[.020,.0435,0xd09859],
+      [.030,.046,0xd8a464],[.039,.0475,0xe0ae6e],[.047,.046,0xe6b678],
+      [.053,.041,0xeab983],[.057,.033,0xeec193]
+    ];
+    const tilt=.55,cx=cos(tilt),sx=sin(tilt);
+    const spin=(px,py,pz)=>[px,.03+(py-.03)*cx-pz*sx,pz*cx+(py-.03)*sx];
+    g.loft(profile.length,16,(i,a)=>{
+      const [z,r,hex]=profile[i],t=i/(profile.length-1);
+      const knob=1+.16*Math.max(0,cos(6*a))**3*Math.max(0,(t-.45)/.55)*(.4+.6*Math.max(0,sin(a)));
+      const seam=1+.05*sin(a-i*2.1);
+      const [x,y,zz]=spin(cos(a)*r*knob*seam,.034+sin(a)*r*(.82+.18*t)*seam+.012*t,z);
+      return [x,y,zz,hex,.85+.15*sin(a)];
+    });
+    g.loft(3,16,(i,a)=>{
+      const r=.030-i*.0045;
+      const [x,y,zz]=spin(cos(a)*r,.034+sin(a)*r*.8,.057+i*.004);
+      return [x,y,zz,0xf2c491,.9+.1*sin(a)];
+    });
+    const body=0xa34d28,claw=0xcf5a24,dark=0x191410;
+    for(const s of [-1,1]){
+      // Garras assimétricas: a maior tampa a abertura ao se fechar.
+      const big=s<0?1.35:1;
+      g.limb([[s*.026,.020,.052],[s*.047,.014,.082],[s*.043,.024,.104]],
+        [.0115*big,.0095*big,.0105*big],claw,7);
+      g.oval(s*.045,.027,.110,.0165*big,.0125*big,.019*big,claw,10);
+      // Olhos em hastes curtas.
+      g.limb([[s*.013,.030,.052],[s*.016,.047,.063]],[.0048,.0032],body,5);
+      g.oval(s*.016,.050,.065,.0048,.0048,.0048,dark,6);
+      // Três pernas por lado, só na metade da frente — o resto do
+      // corpo fica dentro da concha.
+      for(let j=0;j<3;j++){
+        const z=.038-j*.021;
+        g.limb([[s*.033,.014,z],[s*.058,.004,z+.006],[s*.076,.001,z+.012]],
+          [.0048,.003,.0012],body,5);
+      }
+      // Antenas finas varrendo a areia.
+      g.limb([[s*.010,.024,.058],[s*.020,.020,.088],[s*.027,.017,.112]],
+        [.0016,.0012,.0005],body,4);
+    }
   }else{
     const swimmer=name==='siri',rock=name==='goia';
     const shell=swimmer?0x58796c:rock?0x723726:0xb95027;
