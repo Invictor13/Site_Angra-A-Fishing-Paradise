@@ -191,6 +191,30 @@ button:disabled { cursor: wait; opacity: .65; }
   pointer-events: auto;
 }
 .hud-pause-btn svg { width: 15px; height: 15px; }
+.hud-fullscreen-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid #96dfd34a;
+  background: #08212ad6;
+  backdrop-filter: blur(8px);
+  color: #ebfaf4;
+  font: 600 12px/1 system-ui, sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.hud-fullscreen-btn svg { width: 15px; height: 15px; }
+.hud-fullscreen-btn .icon-shrink { display: none; }
+.hud-fullscreen-btn.is-full .icon-shrink { display: block; }
+.hud-fullscreen-btn.is-full .icon-expand { display: none; }
+/* No toque, o botão de pausa ocupa o canto: a tela cheia desce um degrau. */
+body.touch-ui .hud-fullscreen-btn { top: calc(max(12px, env(safe-area-inset-top)) + 42px); }
 .aim-ui.village-speech { top: 68%; max-width: min(510px, 88%); }
 .village-speech .feedback { line-height: 1.45; padding: 9px 14px; }
 body.touch-ui .hud-pause-btn { display: inline-flex; }
@@ -412,7 +436,7 @@ body.touch-ui :is(.hotbar-slot kbd, .corner-shortcut kbd, .camera-meta kbd, #int
   display: none !important;
 }
 body.touch-ui .hud-pause-btn { display: inline-flex; }
-body.modal-open :is(#touch-controls, #hud-pause-btn, #hud-journal-btn, #hud-map-btn, #hud-bag-btn, #hotbar, .hud-tray, .crosshair, .aim-ui) {
+body.modal-open :is(#touch-controls, #hud-pause-btn, #hud-fullscreen-btn, #hud-journal-btn, #hud-map-btn, #hud-bag-btn, #hotbar, .hud-tray, .crosshair, .aim-ui) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -1825,6 +1849,30 @@ body.touch-ui #air svg { display: none; }
 .dex-name {
   font-size: 10.5px;
   line-height: 1.15;
+}
+.fauna-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+}
+.fauna-card {
+  align-items: flex-start;
+  text-align: left;
+  cursor: default;
+  padding: 8px 9px;
+}
+.fauna-card .dex-name {
+  font-size: 12px;
+  font-weight: 650;
+}
+.fauna-note {
+  font-size: 10.5px;
+  line-height: 1.35;
+  opacity: .82;
+}
+.fauna-card.is-unknown { opacity: .55; }
+@media (max-width: 720px) {
+  .fauna-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .dex-layout {
