@@ -21,6 +21,27 @@ export const upgrades = [
 
 export function migrateRecords(records) {
   if (!records || typeof records !== 'object') return records;
+  if (records.Robalo) {
+    // Fase 0 do ecossistema: a espécie 'Robalo' virou 'Agulhao' (o modelo
+    // sempre foi um agulhão). Move o histórico antigo para o novo id.
+    const legacy = records.Robalo;
+    const current = records.Agulhao;
+    if (!current || typeof current !== 'object') {
+      records.Agulhao = legacy;
+    } else {
+      current.count = (current.count ?? 0) + (legacy.count ?? 0);
+      current.kept = (current.kept ?? 0) + (legacy.kept ?? 0);
+      if ((legacy.best ?? 0) > (current.best ?? 0)) {
+        current.best = legacy.best;
+        current.recordAt = legacy.recordAt;
+      }
+      if ((legacy.longest ?? 0) > (current.longest ?? 0)) {
+        current.longest = legacy.longest;
+        current.longestAt = legacy.longestAt;
+      }
+    }
+    delete records.Robalo;
+  }
   if (!records.skills || typeof records.skills !== 'object') {
     records.skills = {};
     for (const [modId, skillId] of Object.entries(LEGACY_MOD_TO_SKILL)) {

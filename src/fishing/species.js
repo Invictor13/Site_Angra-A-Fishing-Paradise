@@ -2,7 +2,7 @@ import { activity } from './tackle.js';
 export const species = [
   { id: 'Carapau', name: 'Carapau', weight: 32, mass: [.24, .78], window: 1.32, power: .24, tempo: 3.7, stamina: .14 },
   { id: 'Sargo', name: 'Sargo', weight: 23, mass: [.38, 1.5], window: 1.11, power: .29, tempo: 2.3, stamina: .115 },
-  { id: 'Robalo', name: 'Robalo', weight: 20, mass: [.75, 3.2], window: .96, power: .33, tempo: 3.1, stamina: .099 },
+  { id: 'Agulhao', name: 'Agulhão', weight: 20, mass: [.75, 3.2], window: .96, power: .33, tempo: 3.1, stamina: .099 },
   { id: 'Parati', name: 'Parati', weight: 16, mass: [.30, 1.28], window: .91, power: .27, tempo: 4.5, stamina: .106 },
   { id: 'Garoupa', name: 'Garoupa', weight: 9, mass: [1.5, 6.4], window: .87, power: .41, tempo: 1.85, stamina: .085 },
   {id:'DouradoMar',name:'Dourado-do-mar',rarity:'Raro',weight:1.55,mass:[4,12],window:.83,power:.49,tempo:3.8,stamina:.073},

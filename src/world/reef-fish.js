@@ -248,7 +248,7 @@ export const speciesReefIndex={
   Parati:1,
   Carapau:3,
   Garoupa:6,
-  Robalo:7,
+  Agulhao:7,
 };
 
 export function applyFishSkinShader(shader,school,texture,schoolTint=school,includeRoughness=false){

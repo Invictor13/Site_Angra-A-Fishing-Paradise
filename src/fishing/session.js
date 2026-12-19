@@ -2,7 +2,7 @@ import { rig, activity } from './tackle.js';
 import { chooseSpecies } from './species.js';
 
 // Species-specific game lengths in cm, with individual variation at equal mass.
-const lengths={Carapau:[21,39],Sargo:[22,42],Robalo:[36,73],Parati:[23,49],Garoupa:[42,87],DouradoMar:[74,128],Fantasma:[98,152]};
+const lengths={Carapau:[21,39],Sargo:[22,42],Agulhao:[36,73],Parati:[23,49],Garoupa:[42,87],DouradoMar:[74,128],Fantasma:[98,152]};
 export const flightDuration = 0.93;
 const activeStates = new Set(['casting', 'waiting', 'bite', 'hooked']);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));

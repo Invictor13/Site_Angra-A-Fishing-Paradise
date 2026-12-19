@@ -15,7 +15,7 @@ const photoScales = {
   Sargo: [1.25, 1.25, 1.25],
   Parati: [1.25, 1.25, 1.25],
   Garoupa: [1.7, 1.7, 1.7],
-  Robalo: [0.95, 0.95, 1.45],
+  Agulhao: [0.95, 0.95, 1.45],
 };
 
 export async function loadFishingGear(scene, camera) {
