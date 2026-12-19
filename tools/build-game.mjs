@@ -20,6 +20,11 @@ const resources={name:'angra-resources',setup(builder){
     if(!existsSync(resolved))return {path:spec,namespace:'natureza-missing'};
   });
   builder.onLoad({filter:/.*/,namespace:'natureza-missing'},()=>({contents:'export default null;',loader:'js'}));
+  builder.onResolve({filter:/modelos\/Peixes\/Robalo\/Fauna_Robalo\.glb$/},({path:spec,importer})=>{
+    const resolved=resolve(dirname(importer),spec);
+    if(!existsSync(resolved))return {path:spec,namespace:'robalo-missing'};
+  });
+  builder.onLoad({filter:/.*/,namespace:'robalo-missing'},()=>({contents:'export default null;',loader:'js'}));
   builder.onLoad({filter:/\.(glb|bin|jpg|webp)$/},({path})=>{
     const id=relative(process.cwd(),path).split(sep).join('/');
     const image=/\.(jpg|webp)$/.test(id);
