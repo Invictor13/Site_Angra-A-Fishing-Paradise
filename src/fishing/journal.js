@@ -13,6 +13,7 @@ function node(tag,text){
 }
 import { baits,lines,reels,rig } from './tackle.js';
 import { species } from './species.js';
+import { FAUNA_REGISTRY } from '../world/fauna-registry.js';
 
 const key = 'angra-fishing-journal-v1';
 const weight = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -161,6 +162,27 @@ export class FishingJournal {
     return true;
   }
 
+  // Observação da fauna de cenário: chamado pelos sistemas de
+  // encontros e da praia quando o jogador chega perto de um animal
+  // ainda não registrado. Destrava uma única vez e persiste no save.
+  observe(id) {
+    const entry = FAUNA_REGISTRY.find(f => f.id === id);
+    if (!entry) return false;
+    const observed = this.records.observed ??= {};
+    if (observed[id]) return false;
+    observed[id] = true;
+    this.save();
+    const toast = el('photo-note');
+    if (toast) {
+      toast.textContent = 'Novo registro · ' + entry.name + ' observado';
+      toast.hidden = false;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => toast.hidden = true, 2400);
+    }
+    if (this.panel.open && this.page === 'fauna') this.render();
+    return true;
+  }
+
   save() {
     try {
       localStorage.setItem(key, JSON.stringify(this.records));
@@ -223,6 +245,23 @@ export class FishingJournal {
     if(this.page==='species'){
       el('catalog').textContent=stats.known+' / '+species.length+' capturadas';
       this.specimen();
+    }else if(this.page==='fauna'){
+      const observed=this.records.observed??{};
+      const seen=FAUNA_REGISTRY.filter(f=>observed[f.id]).length;
+      const countEl=el('fauna-count');
+      if(countEl)countEl.textContent=seen+' / '+FAUNA_REGISTRY.length+' observados';
+      const grid=el('fauna-dex');
+      grid.replaceChildren(...FAUNA_REGISTRY.map(f=>{
+        const known=Boolean(observed[f.id]);
+        const card=document.createElement('article');
+        card.className='dex-card fauna-card'+(known?'':' is-unknown');
+        const name=node('span',known?f.name:'???');
+        name.className='dex-name';
+        const note=node('small',known?f.note:'Ainda não observado por aqui…');
+        note.className='fauna-note';
+        card.append(name,note);
+        return card;
+      }));
     }else if(this.page==='album')this.album.show();
     else{
       const discovered=new Set(this.records.discoveries??[]);

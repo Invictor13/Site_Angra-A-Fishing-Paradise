@@ -102,6 +102,9 @@ async function start() {
   const audio = new WorldAudio();
   const dive = new Dive(document.getElementById('air'));
   const journal = new FishingJournal(gear.fishModels, () => underwater.reefMaps);
+  // Observação da fauna de cenário destrava verbetes da Enciclopédia.
+  seabed.encounters.onObserve=id=>journal.observe(id);
+  beachFauna.onObserve=id=>journal.observe(id);
   journal.river=riverChart(ilhaVelha.forest);
   const spawnYaw = Math.atan2(markers.spawn.x - markers.spawnView.x, markers.spawn.z - markers.spawnView.z);
   const player = new Player(camera, collision, markers.spawn, markers.datum.y, spawnYaw);

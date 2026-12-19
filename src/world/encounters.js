@@ -1,6 +1,7 @@
 import {ConeGeometry,DoubleSide,Group,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
 import {bedHeight,chunkSize,oceanHabitat,randomAt} from './seabed-field.js';
 import {marineGeometry} from './marine-models.js';
+import {faunaRadius} from './fauna-registry.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
@@ -105,6 +106,12 @@ export const tidePoolView={
 
 export class Encounters{
   constructor(group,underwater,relief,surfaceGroup=group){
+    // Registro de observação da Enciclopédia: o main liga onObserve
+    // ao diário; a checagem roda em pulsos de ~0,5 s (obsDue) e só
+    // para destravar o verbete de quem o jogador viu de perto.
+    this.onObserve=null;
+    this.obsLast=-1;
+    this.obsDue=false;
     this.surface=new DolphinSurface(surfaceGroup,underwater.ocean);
     this.relief=relief;
     this.pose=new Object3D();
@@ -235,6 +242,7 @@ export class Encounters{
       }
       const distance=hypot(u-eye.x,v-eye.z,y+this.level-eye.y);
       if(distance>27)continue;
+      if(this.obsDue&&distance<=faunaRadius(name))this.onObserve?.(name);
       const size=small?school[i].size:rare?6.2:dolphin?2.37-.14*i:2.8-.39*i;
       const safe=small?2.65:rare?4:2.4;
       const evade=Math.max(0,1-distance/safe);
@@ -296,6 +304,8 @@ export class Encounters{
     this.level=level;
     const dt=Math.min(.06,Math.max(0,time-(this.prevTime??time)));
     this.prevTime=time;
+    this.obsDue=time-this.obsLast>=.5;
+    if(this.obsDue)this.obsLast=time;
     const eye=camera.position,preview=camera.userData?.encounter;
     this.surface.begin(preview?.t??time,immersed,preview?.name);
     this.eye=eye;
@@ -325,6 +335,7 @@ export class Encounters{
         const d2=(s.x-eye.x)**2+(s.y+level-eye.y)**2+(s.z-eye.z)**2;
         if(d2>=range*range)continue;
         const d=Math.sqrt(d2);
+        if(this.obsDue&&d<=faunaRadius(s.name))this.onObserve?.(s.name);
         const a=s.phase+time*.65;
         const mobile=puffer||s.name==='goia'||s.name==='crab'||s.name==='siri';
         const step=mobile?(puffer?.64:.13)*sin(a)*Math.min(1,d/1.4):0;
@@ -550,6 +561,7 @@ export class Encounters{
       if(bb.active&&time>=bb.until)bb.active=false;
       for(const b of this.birds)b.group.visible=bb.active;
       if(bb.active){
+        if(this.obsDue&&hypot(eye.x-bb.x,eye.z-bb.z)<=faunaRadius('shoal')+cfg.radius)this.onObserve?.('shoal');
         if(hypot(eye.x-bb.x,eye.z-bb.z)<60)for(let i=0;i<cfg.fish;i++){
           const o=baitBallOffset(i,time,cfg);
           this.put('shoal',bb.x+o.x,-cfg.depth+o.y,bb.z+o.z,.3,o.yaw,.06*sin(time*1.3+i),0,i);
