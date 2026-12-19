@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { species } from '../src/fishing/species.js';
 import { migrateRecords } from '../src/fishing/progression.js';
 import { marineGeometry } from '../src/world/marine-models.js';
-import { encounterLimits } from '../src/world/encounters.js';
+import {
+  encounterLimits, siriBehavior, linguadoBehavior, ermitaoBehavior,
+} from '../src/world/encounters.js';
 import {
   beachFaunaConfig, chooseShoreSpots, ghostCrabGeometry,
   swashPhaseAt, tatuiraVisibility,
@@ -86,6 +88,42 @@ assert(beachFaunaConfig.crabs<=6,'maria-farinha acima do teto de 6');
   }
   assert(max>.5,'tatuíra nunca aparece');
   assert(min===0,'tatuíra nunca se enterra');
+}
+
+// Fase 2 — siri-azul: a exibição de ameaça vem antes do enterro, e o
+// enterro é profundo o bastante para só olhos e garras ficarem de fora.
+assert(encounterLimits.siri>0,'siri fora dos limites de encounters');
+assert(siriBehavior.threatRange>0&&siriBehavior.buryRange>0,'siri sem faixas de ameaça/enterro');
+assert(siriBehavior.buryRange<siriBehavior.threatRange,'siri enterra antes de ameaçar');
+assert(siriBehavior.buryDepth>0&&siriBehavior.buryDepth<.12,
+  'profundidade de enterro do siri fora da faixa: '+siriBehavior.buryDepth);
+assert(siriBehavior.buriedMin>=3,'siri fica pouco tempo enterrado');
+
+// Fase 2 — linguado registrado, com fuga configurada e geometria
+// camuflada, barata e de verdade achatada.
+assert(encounterLimits.linguado>0,'linguado fora dos limites de encounters');
+assert(linguadoBehavior.fleeRange>2&&linguadoBehavior.fleeDistance>3,
+  'linguado sem fuga configurada');
+for(const detail of [0,1,2]){
+  const flat=marineGeometry('linguado',detail);
+  finite(flat);
+  const triangles=(flat.index?.count??flat.attributes.position.count)/3;
+  assert(triangles<1200,'linguado detalhe '+detail+' pesou '+triangles+' triângulos');
+  flat.computeBoundingBox();
+  const height=flat.boundingBox.max.y-flat.boundingBox.min.y;
+  assert(height<.05,'linguado não é achatado: '+height);
+}
+
+// Fase 2 — ermitão registrado, com as faixas de fechar/reabrir e a
+// geometria (concha do preguiari + caranguejo) dentro do orçamento.
+assert(encounterLimits.ermitao>0,'ermitão fora dos limites de encounters');
+assert(ermitaoBehavior.shutRange>0&&ermitaoBehavior.recoverRange>ermitaoBehavior.shutRange,
+  'ermitão sem faixas de fechar/reabrir');
+for(const detail of [0,1,2]){
+  const hermit=marineGeometry('ermitao',detail);
+  finite(hermit);
+  const triangles=(hermit.index?.count??hermit.attributes.position.count)/3;
+  assert(triangles<2600,'ermitão detalhe '+detail+' pesou '+triangles+' triângulos');
 }
 
 console.log('testar-ecossistema: OK');
