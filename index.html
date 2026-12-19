@@ -125,7 +125,7 @@
         </header>
         <div class="log-level"><strong id="rank"></strong><progress id="log-progress" max="30"></progress><small id="xp"></small></div>
         <nav id="log-nav" aria-label="Enciclopédia">
-          <button data-page="species">Animais</button><button data-page="places">Lugares</button><button data-page="album">Álbum</button>
+          <button data-page="species">Peixes</button><button data-page="fauna">Animais</button><button data-page="places">Lugares</button><button data-page="album">Álbum</button>
         </nav>
         <section id="species" data-sheet>
           <div class="dex-layout">
@@ -140,6 +140,10 @@
               <div id="specimen-info"></div>
             </div>
           </div>
+        </section>
+        <section id="fauna" data-sheet hidden>
+          <div class="log-row"><h3>Animais observados</h3><small id="fauna-count"></small></div>
+          <div id="fauna-dex" class="dex-grid fauna-grid"></div>
         </section>
         <section id="places" data-sheet hidden>
           <div class="log-row"><h3>Lugares de Angra</h3><small id="places-count"></small></div>
@@ -353,6 +357,21 @@
             <line x1="4" y1="17" x2="20" y2="17"/>
           </svg>
           <span>Menu</span>
+        </button>
+        <button type="button" id="hud-fullscreen-btn" class="hud-fullscreen-btn" aria-label="Maximizar a janela" title="Tela cheia">
+          <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+            <path d="M16 3h3a2 2 0 0 1 2 2v3"/>
+            <path d="M8 21H5a2 2 0 0 1-2-2v-3"/>
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+          </svg>
+          <svg class="icon-shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3v3a2 2 0 0 1-2 2H3"/>
+            <path d="M21 8h-3a2 2 0 0 1-2-2V3"/>
+            <path d="M3 16h3a2 2 0 0 1 2 2v3"/>
+            <path d="M16 21v-3a2 2 0 0 1 2-2h3"/>
+          </svg>
+          <span>Tela cheia</span>
         </button>
         <div id="photo-note" role="status" hidden></div>
 

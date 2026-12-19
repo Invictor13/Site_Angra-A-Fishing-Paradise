@@ -5,6 +5,7 @@ import {
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bedHeight,randomAt} from './seabed-field.js';
 import {marineGeometry} from './marine-models.js';
+import {faunaRadius} from './fauna-registry.js';
 
 const {sin,cos,PI,hypot}=Math;
 
@@ -123,6 +124,11 @@ export function ghostCrabGeometry(){
 
 export class BeachFauna{
   constructor(scene,ocean){
+    // Registro de observação da Enciclopédia: o main liga onObserve
+    // ao diário; a checagem roda em pulsos de ~0,5 s (obsDue).
+    this.onObserve=null;
+    this.obsLast=-1;
+    this.obsDue=false;
     this.ocean=ocean;
     this.group=new Group();
     this.group.name='PraiaViva';
@@ -286,6 +292,8 @@ export class BeachFauna{
   updateCrab(crab,eye,dt,time){
     const b=crab.burrow,cfg=beachFaunaConfig;
     const dPlayer=hypot(eye.x-crab.x,eye.z-crab.z);
+    if(crab.state!=='hidden'&&this.obsDue&&dPlayer<=faunaRadius('maria-farinha'))
+      this.onObserve?.('maria-farinha');
     if(crab.state==='hidden'){
       crab.mesh.visible=false;
       crab.timer-=dt;
@@ -334,14 +342,21 @@ export class BeachFauna{
     if(far)return;
     const dt=Math.min(.06,Math.max(0,time-(this.prevTime??time)));
     this.prevTime=time;
+    this.obsDue=time-this.obsLast>=.5;
+    if(this.obsDue)this.obsLast=time;
     const sea=ocean.uniforms.seaState?.value??.4;
     for(let i=0;i<this.swashSpots.length;i++){
       const s=this.swashSpots[i];
+      const vis=tatuiraVisibility(s.x,s.z,time,sea);
       this.pose.position.set(s.x,s.y+.008,s.z);
       this.pose.rotation.set(0,0,0);
-      this.pose.scale.setScalar(Math.max(.001,tatuiraVisibility(s.x,s.z,time,sea)));
+      this.pose.scale.setScalar(Math.max(.001,vis));
       this.pose.updateMatrix();
       this.marks.setMatrixAt(i,this.pose.matrix);
+      // Tatuíra só conta como observada com as anteninhas de fora
+      // e o jogador perto da marquinha dela.
+      if(this.obsDue&&vis>.5&&hypot(eye.x-s.x,eye.z-s.z)<=faunaRadius('tatuira'))
+        this.onObserve?.('tatuira');
     }
     if(this.marks.count)this.marks.instanceMatrix.needsUpdate=true;
     for(const crab of this.crabs)this.updateCrab(crab,eye,dt,time);

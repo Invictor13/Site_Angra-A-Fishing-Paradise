@@ -13,6 +13,7 @@ import {
   beachFaunaConfig, chooseShoreSpots, ghostCrabGeometry,
   swashPhaseAt, tatuiraVisibility,
 } from '../src/world/beach-fauna.js';
+import { FAUNA_REGISTRY, faunaEntry, faunaRadius } from '../src/world/fauna-registry.js';
 
 function finite(geometry){
   for(const a of ['position','color','normal']){
@@ -222,6 +223,57 @@ assert(beachFaunaConfig.dressingBand[0]>=0&&beachFaunaConfig.dressingBand[1]<=.6
     assert(s.y>=beachFaunaConfig.dressingBand[0]&&s.y<=beachFaunaConfig.dressingBand[1],
       'dressing fora da faixa molhada: '+s.y);
   }
+}
+
+// Registro de observação da Enciclopédia: todo encontro de cenário e
+// toda a fauna da praia têm verbete, com nome e nota no tom do jogo;
+// a migração cria records.observed sem apagar o que já foi visto.
+{
+  for(const id of Object.keys(encounterLimits)){
+    assert(faunaEntry(id),'encontro sem verbete na Enciclopédia: '+id);
+  }
+  for(const id of ['maria-farinha','tatuira']){
+    assert(faunaEntry(id),'fauna da praia sem verbete: '+id);
+  }
+  const ids=new Set();
+  for(const f of FAUNA_REGISTRY){
+    assert(!ids.has(f.id),'verbete duplicado: '+f.id);
+    ids.add(f.id);
+    assert(f.name.length>2&&f.note.length>20,'verbete incompleto: '+f.id);
+    assert(faunaRadius(f.id)>=5&&faunaRadius(f.id)<=15,
+      'raio de observação fora da faixa: '+f.id);
+  }
+  assert.equal(FAUNA_REGISTRY.length,Object.keys(encounterLimits).length+2,
+    'registro não cobre encontros + praia');
+  assert.equal(faunaRadius('desconhecido'),6,'raio padrão de observação');
+  const antigo={};
+  migrateRecords(antigo);
+  assert.deepEqual(antigo.observed,{},'migração não criou records.observed');
+  const atual={observed:{siri:true}};
+  migrateRecords(atual);
+  assert.equal(atual.observed.siri,true,'migração apagou observação existente');
+  const enc=readFileSync(new URL('../src/world/encounters.js',import.meta.url),'utf8');
+  assert(enc.includes('onObserve'),'encounters sem o gancho onObserve');
+  const praia=readFileSync(new URL('../src/world/beach-fauna.js',import.meta.url),'utf8');
+  assert(praia.includes("onObserve?.('maria-farinha')"),'praia sem observação da maria-farinha');
+  assert(praia.includes("onObserve?.('tatuira')"),'praia sem observação da tatuíra');
+  const diario=readFileSync(new URL('../src/fishing/journal.js',import.meta.url),'utf8');
+  assert(diario.includes("this.page==='fauna'"),'diário sem a página de animais');
+  const principal=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+  assert(principal.includes('beachFauna.onObserve'),'main sem ligar a observação da praia');
+  assert(principal.includes('encounters.onObserve'),'main sem ligar a observação dos encontros');
+}
+
+// Botão de tela cheia no celular: presente no HUD do index.html, com
+// o alternador (requestFullscreen + fullscreenchange) ligado no hud.js.
+{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert(html.includes('id="hud-fullscreen-btn"'),'botão de tela cheia fora do index.html');
+  assert(html.includes('data-page="fauna"'),'aba de animais fora do index.html');
+  const hud=readFileSync(new URL('../src/ui/hud.js',import.meta.url),'utf8');
+  assert(hud.includes('requestFullscreen'),'hud.js sem requestFullscreen');
+  assert(hud.includes('exitFullscreen'),'hud.js sem exitFullscreen');
+  assert(hud.includes('fullscreenchange'),'hud.js sem fullscreenchange');
 }
 
 console.log('testar-ecossistema: OK');

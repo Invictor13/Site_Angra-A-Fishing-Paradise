@@ -68,6 +68,12 @@ export function migrateRecords(records) {
   if (!records.setup || typeof records.setup !== 'object') {
     records.setup = { bait: 0, line: 0, reel: 0 };
   }
+  // Registro de observação da Enciclopédia (fauna-registry.js): mapa
+  // id -> true dos animais de cenário já observados de perto. Saves
+  // antigos ganham o mapa vazio; quem já observou não perde nada.
+  if (!records.observed || typeof records.observed !== 'object' || Array.isArray(records.observed)) {
+    records.observed = {};
+  }
   return records;
 }
 
