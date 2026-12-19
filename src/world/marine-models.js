@@ -193,6 +193,30 @@ export function marineGeometry(name,detail=1){
     }
     g.oval(0,0,-.174,.009,.046,.054,0xbca045);
     g.oval(0,-.013,.163,.026,.012,.011,0x91593e);
+  }else if(name==='preguari'){
+    // Strombus pugilis: uma espira curta de voltas crescentes sobre a
+    // grande volta do corpo, terminando no lábio externo alargado.
+    // Eixo local +Z vai do ápice à abertura; a concha repousa sobre a
+    // areia como os demais bentônicos. Gradiente laranja-acastanhado.
+    const profile=[
+      [-.052,.0015,0x6e4525],[-.047,.006,0x7d4f27],[-.040,.0105,0x8a572b],
+      [-.032,.015,0x96602f],[-.023,.020,0xa06833],[-.013,.026,0xab7038],
+      [-.002,.033,0xb67a3e],[.009,.039,0xc08444],[.020,.0435,0xc98d4a],
+      [.030,.046,0xd29655],[.039,.0475,0xdaa05e],[.047,.046,0xe2aa68],
+      [.053,.041,0xe8b478],[.057,.033,0xeab985]
+    ];
+    g.loft(profile.length,16,(i,a)=>{
+      const [z,r,hex]=profile[i],t=i/(profile.length-1);
+      // Nódulos no ombro das últimas voltas e a sutura espiralando.
+      const knob=1+.16*Math.max(0,cos(6*a))**3*Math.max(0,(t-.45)/.55)*(.4+.6*Math.max(0,sin(a)));
+      const seam=1+.05*sin(a-i*2.1);
+      return [cos(a)*r*knob*seam,.034+sin(a)*r*(.82+.18*t)*seam+.012*t,z,hex,.85+.15*sin(a)];
+    });
+    // O lábio espessado enrola na borda frontal.
+    g.loft(3,16,(i,a)=>{
+      const r=.030-i*.0045;
+      return [cos(a)*r,.034+sin(a)*r*.8,.057+i*.004,0xf0c08a,.9+.1*sin(a)];
+    });
   }else{
     const swimmer=name==='siri',rock=name==='goia';
     const shell=swimmer?0x58796c:rock?0x723726:0xb95027;
