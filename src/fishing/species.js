@@ -5,6 +5,7 @@ export const species = [
   { id: 'Agulhao', name: 'Agulhão', weight: 20, mass: [.75, 3.2], window: .96, power: .33, tempo: 3.1, stamina: .099 },
   { id: 'Parati', name: 'Parati', weight: 16, mass: [.30, 1.28], window: .91, power: .27, tempo: 4.5, stamina: .106 },
   { id: 'Garoupa', name: 'Garoupa', weight: 9, mass: [1.5, 6.4], window: .87, power: .41, tempo: 1.85, stamina: .085 },
+  { id: 'Robalo', name: 'Robalo', weight: 9, mass: [1.0, 6.0], window: .97, power: .5, tempo: 3.4, stamina: .13 },
   {id:'DouradoMar',name:'Dourado-do-mar',rarity:'Raro',weight:1.55,mass:[4,12],window:.83,power:.49,tempo:3.8,stamina:.073},
   {id:'Fantasma',name:'Fantasma da Bonfim',rarity:'Lendário',weight:.32,mass:[8,18],window:.77,power:.54,tempo:2.5,stamina:.063},
 ];
