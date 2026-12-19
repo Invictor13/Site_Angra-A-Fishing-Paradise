@@ -46,10 +46,14 @@ proceduralmente em `src/world/reef-fish.js`:
   `needle`).
 - `reefFish(index)` monta a geometria e `studioFishMaterial` aplica a pele —
   o mesmo modelo serve ao cardume do recife e à foto de troféu em `gear.js`.
-- As únicas exceções com GLB dedicado são as espécies de raridade:
+- As exceções com GLB dedicado são as espécies de raridade —
   `DouradoMar` (`modelos/Peixes/DouradoMar/Fauna_DouradoMar.glb`) e
   `Fantasma` (`modelos/Peixes/Fantasma/Fauna_Fantasma.glb`), carregadas em
-  `gear.js` como troféus.
+  `gear.js` como troféus — e, desde a Fase 3, o `Robalo`
+  (`modelos/Peixes/Robalo/Fauna_Robalo.glb`). O Robalo mantém o índice 5
+  (`snapper`) em `speciesReefIndex` como **reserva procedural**: se o GLB
+  faltar no repositório, o build exporta `null` para o import (ver
+  `tools/build-game.mjs`) e o jogo usa o peixe procedural, sem quebrar.
 
 ## 4. Save do jogador — registros por `id` + migrações
 
@@ -61,6 +65,11 @@ proceduralmente em `src/world/reef-fish.js`:
   arquivo: mover o registro antigo para o novo id (somando `count`/`kept` e
   ficando com os maiores `best`/`longest` quando os dois existirem) e apagar
   a chave antiga. Sem isso, quem já pescou a espécie perde o histórico.
+- **Reusar um `id` aposentado exige portão de uso único.** Quando a Fase 3
+  reciclou o id `Robalo` para a espécie nova, a migração da Fase 0 ganhou a
+  marca `records.legacyRobaloMigrated`: ela roda uma única vez e nunca mais
+  move registros — sem o portão, todo registro do robalo novo seria somado
+  ao agulhão a cada carregamento.
 
 ## 5. Fauna de cenário (não pescável)
 
@@ -88,3 +97,27 @@ sem tocar no comportamento:
 > (modelo novo), ele será uma espécie **nova** — novo registro em
 > `species.js`, novas entradas nas cinco tabelas e um **novo índice** em
 > `speciesReefIndex`. O índice 7 fica com o Agulhão.
+>
+> Cumprido na Fase 3 — ver §7.
+
+## 7. Exemplo trabalhado — Fase 3: o Robalo verdadeiro
+
+O robalo real (`Centropomus`) entrou como espécie nova, sem tocar no
+Agulhão:
+
+- `species.js`: novo registro `Robalo` — predador valorizado (peso de
+  sorteio 9, massa 1–6 kg, força acima da garoupa e abaixo do Fantasma).
+- Tabelas: `fav` de Camarão e Isca de meia-água, `case 'Robalo'` em
+  `activity` (forte no crepúsculo e após a chuva) e `lengths` 38–92 cm.
+- `progression.js`: a migração da Fase 0 ganhou o portão de uso único
+  `legacyRobaloMigrated` (§4), para o id reciclado não comer os registros
+  novos.
+- Aparência: GLB dedicado `modelos/Peixes/Robalo/Fauna_Robalo.glb`
+  (0,85 m, cabeça em +X girada para +Z no carregamento), exibido em
+  `gear.js`/`specimen.js` como os troféus; o índice 5 do recife fica como
+  reserva procedural enquanto o GLB não está no repositório.
+- Mundo: dois robalos de emboscada guardam a sombra do píer da Bonfim em
+  `wildlife.js` (templates montados por `assembleRobalo` em
+  `procedural-seabed.js`, no padrão do `assembleBarracuda`): patrulha
+  lenta, arranque atrás de cardume próximo ou para longe do mergulhador,
+  e retorno ao posto.
