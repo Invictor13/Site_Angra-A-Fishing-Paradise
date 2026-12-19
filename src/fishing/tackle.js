@@ -1,8 +1,8 @@
 export const baits = [
-  {name:'Camarão', fav:['Sargo','Agulhao'], action:.9},
+  {name:'Camarão', fav:['Sargo','Agulhao','Robalo'], action:.9},
   {name:'Massa', fav:['Parati','Carapau'], action:.6},
   {name:'Sardinha', fav:['Garoupa','DouradoMar'], action:1},
-  {name:'Isca de meia-água', fav:['Agulhao','Fantasma'], action:1.4},
+  {name:'Isca de meia-água', fav:['Agulhao','Fantasma','Robalo'], action:1.4},
 ];
 export const lines = [
   {name:'Fluorcarbono · discreta', attraction:.09, load:1.12, reserve:7, color:'#bdedec'},
@@ -20,6 +20,7 @@ export function activity(id,{daylight=1,twilight=0,rain=0}={}){
     case 'Fantasma':return 1-daylight+.6*twilight+.4*rain;
     case 'DouradoMar':return daylight-.85*rain;
     case 'Agulhao':return .75*rain+.65*twilight;
+    case 'Robalo':return .7*twilight+.5*rain+.2*(1-daylight);
     case 'Garoupa':return .65*(1-daylight)+.25*rain;
     default:return .45*daylight-.55*rain;
   }
