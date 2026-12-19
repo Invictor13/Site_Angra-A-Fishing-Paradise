@@ -286,7 +286,7 @@ Em água aberta, freie com **Espaço** e pressione **G** para baixar a âncora. 
 
 Use **1** para selecionar a vara. Da praia, das rochas ou do píer, mire em água aberta e clique ou pressione **F** para arremessar. Durante o arremesso e enquanto a linha estiver na água, o personagem fica parado. Mova o **mouse** para guiar a vara e a isca. Segure o **botão esquerdo** para recolher devagar, mesmo sem peixe. Clique ao receber o sinal de fisgada. Durante a briga, mova a vara contra a corrida e solte o botão se a tensão subir. A barra de tensão indica o risco de ruptura e a segunda barra mostra o fôlego do peixe.
 
-O cardume passa entre os apoios e aumenta a chance de mordida nas proximidades da boia. Movimentar a vara enquanto espera também ajuda a atrair os peixes. São cinco capturas possíveis, cada uma com peso, arrancadas e janela de fisgada próprios. Carapau, sargo, agulhão, parati e garoupa.
+O cardume passa entre os apoios e aumenta a chance de mordida nas proximidades da boia. Movimentar a vara enquanto espera também ajuda a atrair os peixes. São seis capturas possíveis, cada uma com peso, arrancadas e janela de fisgada próprios. Carapau, sargo, agulhão, parati, garoupa e robalo — este último um predador de emboscada que ronda a sombra do píer e morde melhor no crepúsculo e depois da chuva.
 
 | Controle | Ação |
 | --- | --- |
@@ -454,12 +454,12 @@ Pressione J antes de arremessar para montar o conjunto. A escolha fica salva no 
 
 | Isca | Preferências |
 |---|---|
-| Camarão | Sargo e agulhão |
+| Camarão | Sargo, agulhão e robalo |
 | Massa | Parati e carapau |
 | Sardinha | Garoupa e dourado-do-mar |
-| Meia-água | Agulhão e Fantasma da Bonfim |
+| Meia-água | Agulhão, Fantasma da Bonfim e robalo |
 
-O fluorcarbono favorece aproximações. O multifilamento absorve melhor as arrancadas. O molinete costeiro é rápido e o oceânico oferece mais alcance e freio. O dourado-do-mar é raro e favorece tempo claro e cardumes. O Fantasma da Bonfim é uma variedade fictícia lendária favorecida pela noite, pelo crepúsculo e pela chuva.
+O fluorcarbono favorece aproximações. O multifilamento absorve melhor as arrancadas. O molinete costeiro é rápido e o oceânico oferece mais alcance e freio. O robalo prefere camarão e isca de meia-água, com atividade forte no crepúsculo e após a chuva. O dourado-do-mar é raro e favorece tempo claro e cardumes. O Fantasma da Bonfim é uma variedade fictícia lendária favorecida pela noite, pelo crepúsculo e pela chuva.
 
 Para testar os arremessos, use o mesmo comando de compilação do teste de recife substituindo o arquivo de entrada por tools/testar-pesca.mjs. O script tools/trofeus.py recria os dois modelos especiais no Blender e substitui suas respectivas exportações e prévias.
 

@@ -7,12 +7,13 @@ import a3 from '../../modelos/Peixes/barracuda/barracuda.glb';
 import a4 from '../../modelos/Peixes/peixe-borboleta/peixe-borboleta.glb';
 import a5 from '../../modelos/Peixes/agua-viva/agua-viva.glb';
 import a6 from '../../modelos/Peixes/polvo/polvo.glb';
-import { InstancedMesh, Object3D, Vector3 } from 'three';
+import a7 from '../../modelos/Peixes/Robalo/Fauna_Robalo.glb';
+import { BufferGeometry, InstancedMesh, MeshStandardMaterial, Object3D, Vector3 } from 'three';
 import { bedHeight, randomAt, oceanHabitat, biomeAt, biomes, bankCover, graniteRange, meadowAxis, meadowCover, gorgeCover, slopeCover, slopeSite } from './seabed-field.js';
 import { centerAt } from './marine-life.js';
 
-export const animals=[a0,a1,a2,a3,a4,a5,a6];
-const names=["tartaruga-verde","arraia","garoupa","barracuda","peixe-borboleta","agua-viva","polvo"];
+export const animals=[a0,a1,a2,a3,a4,a5,a6,a7];
+const names=["tartaruga-verde","arraia","garoupa","barracuda","peixe-borboleta","agua-viva","polvo","robalo"];
 const {sin,cos,hypot}=Math;
 
 // One school hunter per visible neighbourhood. Other territories belong
@@ -25,6 +26,15 @@ export class Wildlife {
     this.pose=new Object3D();
     this.batches=names.map(name=>{
       const model=templates.get(name);
+      // Sem o modelo no repositório (o GLB do robalo entra depois), o lote
+      // fica vazio e a espécie simplesmente não aparece no mundo.
+      if(!model){
+        const empty=new InstancedMesh(new BufferGeometry(),new MeshStandardMaterial(),8);
+        empty.count=0;
+        empty.visible=false;
+        parent.add(empty);
+        return empty;
+      }
       const mesh=new InstancedMesh(model.geometry,model.material,8);
       mesh.name=name;
       if(model.isSkinnedMesh)mesh.animateRig=installRig(model,this.contact);
@@ -35,6 +45,8 @@ export class Wildlife {
       parent.add(mesh);
       return mesh;
     });
+    this.robaloReady=Boolean(templates.get('robalo'));
+    this.ambush=new Map();
     this.hunter=new Vector3();
     this.target=new Vector3();
     this.hunt='idle';
@@ -171,6 +183,44 @@ export class Wildlife {
     if(slopeCover(eye.x,eye.z)){
       const x=slopeSite.x-1.17,z=slopeSite.z+.48+.055*sin(time*.84);
       place(2,'garoupa-talude',x,bedHeight(x,z)+.158+.012*sin(time*2),z,.84,1.2);
+    }
+    // Robalos de emboscada guardam a sombra do píer da Bonfim: patrulha
+    // lenta em torno do ancoradouro, arranque curto atrás de um cardume que
+    // passa (ou para longe do mergulhador que assusta) e retorno ao posto.
+    if(this.robaloReady){
+      const floor=(u,v)=>this.relief.fishFloor(u,v,this.relief.groundAt(u,v));
+      for(const [key,ax,az,phase] of [['robalo-pier-oeste',16.9,13.9,1.3],['robalo-pier-leste',23.8,7.6,4.1]]){
+        if(hypot(ax-eye.x,az-eye.z)>31)continue;
+        let state=this.ambush.get(key);
+        if(!state){state={mode:'hold',t:0,x:ax,z:az,dx:1,dz:0};this.ambush.set(key,state);}
+        let tx=ax+.55*cos(time*.31+phase),tz=az+.55*sin(time*.37+phase);
+        let speed=.55;
+        if(state.mode==='hold'){
+          let lure=null,ld=4.4;
+          for(const {motion:c} of schools){
+            const d=hypot(c.x-state.x,c.z-state.z);
+            if(d<ld){ld=d;lure=c;}
+          }
+          const diver=hypot(eye.x-state.x,eye.z-state.z);
+          if(lure && ld<1.7){state.mode='dart';state.t=0;state.dx=(lure.x-state.x)/ld;state.dz=(lure.z-state.z)/ld;}
+          else if(diver<2.3){state.mode='dart';state.t=0;const d=Math.max(.3,diver);state.dx=(state.x-eye.x)/d;state.dz=(state.z-eye.z)/d;}
+        }
+        if(state.mode==='dart'){
+          state.t+=dt;
+          tx=state.x+state.dx*2.6;tz=state.z+state.dz*2.6;
+          speed=4.6*Math.exp(-state.t*1.9)+.4;
+          if(state.t>.85)state.mode='return';
+        }else if(state.mode==='return'){
+          tx=ax;tz=az;speed=1.7;
+          if(hypot(ax-state.x,az-state.z)<.3)state.mode='hold';
+        }
+        if(dt>=0 && dt<.25){
+          const dx=tx-state.x,dz=tz-state.z,d=hypot(dx,dz);
+          const step=Math.min(d,dt*speed);
+          if(d>1e-4){state.x+=dx/d*step;state.z+=dz/d*step;}
+        }
+        place(7,key,state.x,Math.min(-.35,floor(state.x,state.z)+.38),state.z,1,Math.atan2(tx-state.x,tz-state.z));
+      }
     }
     // One resident ray crosses the channel, independent of chunk lifetime.
     const phase=time*.19;

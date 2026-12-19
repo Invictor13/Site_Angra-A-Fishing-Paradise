@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { species } from '../src/fishing/species.js';
+import { baits, activity } from '../src/fishing/tackle.js';
+import { speciesReefIndex } from '../src/world/reef-fish.js';
 import { migrateRecords } from '../src/fishing/progression.js';
 import { marineGeometry } from '../src/world/marine-models.js';
 import {
@@ -19,7 +22,6 @@ function finite(geometry){
 
 // Regressão da Fase 0: o antigo 'Robalo' virou 'Agulhao' em todo o jogo.
 assert(species.some(f=>f.id==='Agulhao'&&f.name==='Agulhão'),'Agulhao não registrado');
-assert(!species.some(f=>f.id==='Robalo'),'Robalo ainda existe');
 {
   const records={Robalo:{count:3,kept:1,best:2.1,recordAt:'Píer',longest:50,longestAt:'Píer'}};
   migrateRecords(records);
@@ -30,6 +32,35 @@ assert(!species.some(f=>f.id==='Robalo'),'Robalo ainda existe');
   migrateRecords(merged);
   assert.equal(merged.Agulhao.count,6,'merge de saves somou errado');
   assert.equal(merged.Agulhao.best,3,'merge não ficou com o maior peixe');
+  // A migração do nome antigo roda uma única vez: com a marca presente,
+  // um registro de 'Robalo' é o robalo verdadeiro da Fase 3 e fica intacto.
+  const atual={Robalo:{count:2,kept:1,best:3.4,longest:61},legacyRobaloMigrated:true};
+  migrateRecords(atual);
+  assert.equal(atual.Robalo.count,2,'migração moveu o robalo verdadeiro');
+  assert.equal(atual.Agulhao,undefined,'migração criou agulhão a partir do robalo');
+}
+
+// Fase 3 — o robalo verdadeiro: espécie pescável registrada, com as
+// tabelas indexadas pelo id consistentes e a pele reserva do recife.
+{
+  const robalo=species.find(f=>f.id==='Robalo');
+  assert(robalo,'Robalo não registrado em species');
+  assert.equal(robalo.name,'Robalo');
+  assert(robalo.mass[0]>=1&&robalo.mass[1]<=6.1,'massa do robalo fora da faixa: '+robalo.mass);
+  assert(robalo.power>.41&&robalo.power<.54,
+    'força do robalo fora da faixa (acima da garoupa, abaixo do fantasma): '+robalo.power);
+  assert(baits.find(b=>b.name==='Camarão').fav.includes('Robalo'),'camarão não favorece o robalo');
+  assert(baits.find(b=>b.name==='Isca de meia-água').fav.includes('Robalo'),
+    'isca de meia-água não favorece o robalo');
+  const crepusculo=activity('Robalo',{daylight:.1,twilight:1,rain:0});
+  const meioDia=activity('Robalo',{daylight:1,twilight:0,rain:0});
+  const chuva=activity('Robalo',{daylight:.4,twilight:0,rain:1});
+  assert(Number.isFinite(crepusculo)&&crepusculo>meioDia,'robalo não é mais ativo no crepúsculo');
+  assert(chuva>meioDia,'robalo não responde à chuva');
+  assert.equal(speciesReefIndex.Robalo,5,'robalo sem a pele reserva do recife (snapper)');
+  assert.equal(speciesReefIndex.Agulhao,7,'índice 7 precisa continuar com o agulhão');
+  const sessao=readFileSync(new URL('../src/fishing/session.js',import.meta.url),'utf8');
+  assert(/Robalo:\[38,92\]/.test(sessao),'comprimentos do robalo fora de session.js');
 }
 
 // Preguiari registrado nos encontros de cenário, com geometria barata.

@@ -35,7 +35,10 @@ export class Specimen {
   buildDisplay(id) {
     const source = this.models.get(id);
     if (!source) return null;
-    const reefSpecies = source.userData?.reefSpecies ?? speciesReefIndex[id];
+    // O índice do recife só vale para a malha procedural (uma Mesh com o
+    // índice gravado em userData). Grupos vindos de GLB — troféus e o
+    // robalo da Fase 3 — seguem o caminho de clonagem abaixo.
+    const reefSpecies = source.userData?.reefSpecies ?? (source.isMesh ? speciesReefIndex[id] : undefined);
     let subject;
     if (reefSpecies !== undefined) {
       const materials = studioFishMaterial(reefSpecies, this.getReefMaps?.(), 'Studio_' + id);

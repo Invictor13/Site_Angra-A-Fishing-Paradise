@@ -248,6 +248,7 @@ export const speciesReefIndex={
   Parati:1,
   Carapau:3,
   Garoupa:6,
+  Robalo:5,
   Agulhao:7,
 };
 

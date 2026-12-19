@@ -1,8 +1,9 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, LineBasicMaterial, MathUtils, Mesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Line, LineBasicMaterial, MathUtils, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import asset from '../../modelos/Itens/equipamentos-bonfim/equipamentos-bonfim.glb';
 import rare from '../../modelos/Peixes/DouradoMar/Fauna_DouradoMar.glb';
 import legend from '../../modelos/Peixes/Fantasma/Fauna_Fantasma.glb';
+import robalo from '../../modelos/Peixes/Robalo/Fauna_Robalo.glb';
 import { flightDuration } from './session.js';
 import { bedHeight } from '../world/seabed-field.js';
 import { reefFish, speciesReefIndex, studioFishMaterial } from '../world/reef-fish.js';
@@ -15,6 +16,7 @@ const photoScales = {
   Sargo: [1.25, 1.25, 1.25],
   Parati: [1.25, 1.25, 1.25],
   Garoupa: [1.7, 1.7, 1.7],
+  Robalo: [1.5, 1.5, 1.75],
   Agulhao: [0.95, 0.95, 1.45],
 };
 
@@ -22,10 +24,10 @@ export async function loadFishingGear(scene, camera) {
   const loader = new GLTFLoader();
   const [{ scene: models }, ...trophies] = await Promise.all([
     loader.parseAsync(asset.buffer, ''),
-    ...[rare, legend].map(bytes => loader.parseAsync(bytes.buffer, '')),
+    ...[rare, legend, ...(robalo ? [robalo] : [])].map(bytes => loader.parseAsync(bytes.buffer, '')),
   ]);
   const fish = trophies[0].scene;
-  for (const trophy of trophies.slice(1)) fish.add(trophy.scene.children[0]);
+  for (const trophy of trophies.slice(1, 2)) fish.add(trophy.scene.children[0]);
   const rod = models.getObjectByName('Vara_Bonfim');
   const bobber = models.getObjectByName('Boia_Bonfim');
   const tip = models.getObjectByName('Ponta_Linha');
@@ -44,6 +46,21 @@ export async function loadFishingGear(scene, camera) {
     mesh.visible = false;
     fish.add(mesh);
     fishModels.set(id, mesh);
+  }
+  // Fase 3: com o GLB do robalo presente, ele substitui o peixe procedural
+  // do recife (índice 5) como modelo de exibição da espécie. Sem o GLB,
+  // o modelo procedural montado acima continua valendo.
+  const robaloScene = trophies[2]?.scene;
+  if (robaloScene) {
+    const procedural = fishModels.get('Robalo');
+    if (procedural) fish.remove(procedural);
+    const holder = new Group();
+    holder.name = 'Fauna_Robalo';
+    // O GLB nasce com a cabeça em +X; a frente dos peixes do jogo é +Z.
+    holder.rotation.y = -Math.PI / 2;
+    while (robaloScene.children.length) holder.add(robaloScene.children[0]);
+    fish.add(holder);
+    fishModels.set('Robalo', holder);
   }
   for (const mesh of fish.children) {
     mesh.position.set(0, 0, 0);
@@ -102,7 +119,7 @@ class FishingGear {
   usePhotoFish(underwater) {
     for (const id of Object.keys(speciesReefIndex)) {
       const mesh = this.fishModels.get(id);
-      if (!mesh) continue;
+      if (!mesh || !Array.isArray(mesh.material)) continue;
       for (const mat of mesh.material) {
         mat.userData.reefSpecies = mesh.userData.reefSpecies;
         underwater.shade(mat);

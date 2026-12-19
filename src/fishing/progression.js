@@ -21,26 +21,32 @@ export const upgrades = [
 
 export function migrateRecords(records) {
   if (!records || typeof records !== 'object') return records;
-  if (records.Robalo) {
-    // Fase 0 do ecossistema: a espécie 'Robalo' virou 'Agulhao' (o modelo
-    // sempre foi um agulhão). Move o histórico antigo para o novo id.
-    const legacy = records.Robalo;
-    const current = records.Agulhao;
-    if (!current || typeof current !== 'object') {
-      records.Agulhao = legacy;
-    } else {
-      current.count = (current.count ?? 0) + (legacy.count ?? 0);
-      current.kept = (current.kept ?? 0) + (legacy.kept ?? 0);
-      if ((legacy.best ?? 0) > (current.best ?? 0)) {
-        current.best = legacy.best;
-        current.recordAt = legacy.recordAt;
+  // Fase 0 do ecossistema: a espécie 'Robalo' virou 'Agulhao' (o modelo
+  // sempre foi um agulhão). Move o histórico antigo para o novo id.
+  // Fase 3: 'Robalo' voltou a ser espécie — o robalo verdadeiro. A migração
+  // acima só pode rodar uma vez: a marca abaixo impede que os registros do
+  // robalo atual sejam movidos para o agulhão em carregamentos futuros.
+  if (!records.legacyRobaloMigrated) {
+    if (records.Robalo) {
+      const legacy = records.Robalo;
+      const current = records.Agulhao;
+      if (!current || typeof current !== 'object') {
+        records.Agulhao = legacy;
+      } else {
+        current.count = (current.count ?? 0) + (legacy.count ?? 0);
+        current.kept = (current.kept ?? 0) + (legacy.kept ?? 0);
+        if ((legacy.best ?? 0) > (current.best ?? 0)) {
+          current.best = legacy.best;
+          current.recordAt = legacy.recordAt;
+        }
+        if ((legacy.longest ?? 0) > (current.longest ?? 0)) {
+          current.longest = legacy.longest;
+          current.longestAt = legacy.longestAt;
+        }
       }
-      if ((legacy.longest ?? 0) > (current.longest ?? 0)) {
-        current.longest = legacy.longest;
-        current.longestAt = legacy.longestAt;
-      }
+      delete records.Robalo;
     }
-    delete records.Robalo;
+    records.legacyRobaloMigrated = true;
   }
   if (!records.skills || typeof records.skills !== 'object') {
     records.skills = {};
