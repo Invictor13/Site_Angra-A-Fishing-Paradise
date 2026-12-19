@@ -283,6 +283,32 @@ export function marineGeometry(name,detail=1){
       g.limb([[s*.010,.024,.058],[s*.020,.020,.088],[s*.027,.017,.112]],
         [.0016,.0012,.0005],body,4);
     }
+  }else if(name==='papagaio'){
+    // Peixe-papagaio (Scarus): corpo robusto e alto, focinho em
+    // "bico" — a placa clara dos dentes fundidos — e o gradiente
+    // verde-azulado da família pintado por vértice. +Z é a cabeça.
+    const prof=[[-.260,.001],[-.245,.052],[-.200,.096],[-.120,.138],[-.020,.158],
+      [.070,.152],[.150,.128],[.205,.096],[.240,.058],[.258,.001]];
+    const back=new Color(0x2e8a67),flank=new Color(0x5cb28d),belly=new Color(0xd4e6c2),
+      blue=new Color(0x3d9db4);
+    g.loft(prof.length,16,(i,a)=>{
+      const [z,h]=prof[i],s=sin(a);
+      const tint=back.clone().lerp(flank,Math.min(1,Math.max(0,.9-s*1.35)))
+        .lerp(belly,Math.min(1,Math.max(0,(-s-.25)*2.6)))
+        .lerp(blue,Math.max(0,.35-Math.abs(z-.02))*.9);
+      return [cos(a)*h*.46,.155+s*h,z,tint,.88+.12*cos(a)];
+    });
+    // O bico: placa clara e achatada onde ficam os dentes fundidos.
+    g.oval(0,.148,.262,.036,.030,.026,0xeae3c2,7);
+    for(const s of [-1,1]){
+      g.oval(s*.055,.188,.178,.008,.010,.010,0x14342a,6);
+      // Peitorais pequenas e recuadas, no tom azul da faixa média.
+      g.oval(s*.072,.128,.085,.006,.034,.052,0x3d9db4,6);
+    }
+    // Caudal truncada, dorsal longa e anal — leques achatados.
+    g.oval(0,.158,-.292,.006,.082,.052,0x2e8a67,7);
+    g.oval(0,.252,-.03,.007,.040,.150,0x35936f,7);
+    g.oval(0,.062,-.10,.006,.030,.085,0x35936f,6);
   }else{
     const swimmer=name==='siri',rock=name==='goia';
     const shell=swimmer?0x58796c:rock?0x723726:0xb95027;

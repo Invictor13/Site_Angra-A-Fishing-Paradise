@@ -4,7 +4,7 @@ import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
-const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6};
+const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6,papagaio:6};
 export const encounterLimits=limits;
 // Siri-azul (Callinectes): faixas de distância (m), tempos (s) e a
 // profundidade do enterro (fração do tamanho) da exibição de ameaça.
@@ -13,12 +13,16 @@ export const siriBehavior={threatRange:1.5,buryRange:.8,threatTime:1.4,buryDepth
 export const linguadoBehavior={fleeRange:2.5,fleeDistance:3.4,fleeTime:1.6};
 // Ermitão: distância que o fecha na concha e a que o deixa sair (m, s).
 export const ermitaoBehavior={shutRange:1,recoverRange:1.8,maxShut:6};
+// Peixe-papagaio: ciclo da bicada de raspagem (período, duração e
+// mergulho do focinho), altura de vigia sobre a rocha e o passeio
+// lento entre rochas vizinhas (intervalo, raio e velocidade).
+export const papagaioBehavior={peckPeriod:2.6,peckTime:.55,peckDip:.5,hoverHeight:.17,wanderEvery:16,wanderRadius:2.4,wanderSpeed:.3};
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
     side:r*cos(i*2.39996),height:.62*r*sin(i*2.39996)};
 });
-const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55};
+const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55,papagaio:.5};
 
 // Projected diameter as a fraction of viewport height, with hysteresis.
 export function marineLevel(previous,span){
@@ -238,7 +242,8 @@ export class Encounters{
       if(y<=-1&&y>=-8)soft.push('linguado','linguado');
       // Ermitão ocupa conchas vazias no fundo mole raso, perto do preguiari.
       if(y<=-1.2&&y>=-6)soft.push('ermitao');
-      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:soft;
+      // Peixe-papagaio raspa alga de rocha e coral: entra nas opções duras.
+      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone','papagaio','papagaio']:soft;
       const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
       if(rocks.some(o=>hypot(o.x-u,o.z-v)<o.reach+.08))continue;
@@ -372,6 +377,43 @@ export class Encounters{
             px=s.x; pz=s.z; py=s.y;
             sink=.002+Math.min(1,st.t/.8)*.01;
             if(st.t>=.8){st.mode='rest'; st.calm=time+3;}
+          }
+        }
+        if(s.name==='papagaio'){
+          // Peixe-papagaio: paira junto à rocha e "raspa" — bicadas
+          // curtas com o focinho na superfície, com pausas, para
+          // comer a alga; de tempos em tempos desliza devagar até
+          // uma rocha vizinha e recomeça.
+          const cfg=papagaioBehavior;
+          const st=s.parrot??={mode:'hover',t:0,next:time+6+s.phase*3,hx:s.x,hz:s.z,tx:s.x,tz:s.z};
+          s.parrot=st; st.t+=dt;
+          if(st.mode==='hover'){
+            px=s.x; pz=s.z; py=this.relief.groundAt(px,pz)+cfg.hoverHeight;
+            yaw=s.phase;
+            const cyc=(time+s.phase*1.7)%cfg.peckPeriod;
+            if(cyc<cfg.peckTime){
+              const p=sin(PI*cyc/cfg.peckTime);
+              tilt=p*cfg.peckDip; py-=p*.05;
+            }
+            if(time>=st.next){
+              const a=s.phase+time*.37;
+              st.tx=st.hx+cos(a)*cfg.wanderRadius*(.5+.5*sin(s.phase*7));
+              st.tz=st.hz+sin(a)*cfg.wanderRadius*(.5+.5*cos(s.phase*5));
+              st.mode='wander'; st.t=0;
+            }
+          }else{
+            const dx=st.tx-s.x,dz=st.tz-s.z,dist=hypot(dx,dz);
+            if(dist<.05){
+              s.x=st.tx; s.z=st.tz;
+              st.mode='hover'; st.t=0;
+              st.next=time+cfg.wanderEvery*(.7+.6*sin(s.phase*3));
+            }else{
+              const step=Math.min(dist,cfg.wanderSpeed*dt);
+              s.x+=dx/dist*step; s.z+=dz/dist*step;
+              yaw=Math.atan2(dx,dz);
+            }
+            px=s.x; pz=s.z;
+            py=this.relief.groundAt(px,pz)+cfg.hoverHeight+.02*sin(time*2.1+s.phase);
           }
         }
         if(s.name==='preguari'){
