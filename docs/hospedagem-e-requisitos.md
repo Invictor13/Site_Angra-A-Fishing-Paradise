@@ -36,3 +36,29 @@ Cloudflare Pages/Netlify. Na Hostinger, o equivalente no `.htaccess`:
 2. Conferir no navegador: menu abre, tour roda, console sem erros.
 3. Medir com o botao **Resumo FPS** num PC real e na aba Network
    (download inicial e tempo ate "Pronto para navegar").
+## Build automatico do `play/` (GitHub Actions)
+
+O workflow `build-play.yml` (Actions) reproduz o build local no Windows:
+
+1. Dispara em todo push na `main` (ignorando mudancas dentro de `play/`,
+   para nao entrar em loop) e manualmente em **Actions > Build play/ >
+   Run workflow** (`workflow_dispatch`).
+2. Roda em `windows-latest` com Node 20, instala o `esbuild` via npm e
+   executa `tools/build.ps1`, igual ao build local.
+3. Se o build regenerar arquivos de `play/`, ele commita de volta na
+   `main` como `github-actions[bot]` com a mensagem
+   "build: play/ atualizado pelo CI [skip ci]". Se o build falhar, nada
+   e commitado e a execucao fica vermelha na aba Actions.
+4. As execucoes sao serializadas (concurrency), entao merges seguidos
+   nao geram builds concorrentes.
+
+**Ativacao (passo manual unico):** o app conector do GitHub nao tem a
+permissao de *Workflows*, entao o arquivo do workflow nao pode ser
+criado pela API. O conteudo validado esta em `docs/workflows/build-play.yml`;
+para ativar, basta criar o arquivo `.github/workflows/build-play.yml`
+com esse mesmo conteudo (pela interface web do GitHub ou num clone
+local) e mergear na `main`. A partir dai, o passo 1 da secao
+"Antes de publicar uma versao nova" deixa de ser manual.
+
+Rodar `tools/build.ps1` localmente continua possivel e produz o mesmo
+resultado; o CI apenas automatiza esse passo a cada merge.
