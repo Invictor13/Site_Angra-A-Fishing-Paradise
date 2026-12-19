@@ -13,6 +13,9 @@ export const siriBehavior={threatRange:1.5,buryRange:.8,threatTime:1.4,buryDepth
 export const linguadoBehavior={fleeRange:2.5,fleeDistance:3.4,fleeTime:1.6};
 // Ermitão: distância que o fecha na concha e a que o deixa sair (m, s).
 export const ermitaoBehavior={shutRange:1,recoverRange:1.8,maxShut:6};
+// Baiacu: distâncias que disparam a inflação e a murcha (m), tempos
+// da inflação/murcha e da calma exigida longe (s) e a escala cheia.
+export const pufferBehavior={inflateRange:1.2,deflateRange:2.5,inflateTime:.4,deflateTime:.7,calmTime:2,maxScale:1.8};
 // Peixe-papagaio: ciclo da bicada de raspagem (período, duração e
 // mergulho do focinho), altura de vigia sobre a rocha e o passeio
 // lento entre rochas vizinhas (intervalo, raio e velocidade).
@@ -447,7 +450,35 @@ export class Encounters{
           }else{px=s.x; pz=s.z; py=s.y;}
         }
         if(puffer){
-          this.put(s.name,u,y+.62+.12*cos(a),v,size*(1+.38*Math.max(0,1-d/1.6)),s.phase+PI/2+.4*sin(a),0,0,s);
+          // Baiacu: jogador colado e ele infla — cresce com um
+          // solavanco elástico em ~0,4 s (easeOutBack), segura
+          // inflado enquanto o jogador fica por perto e só murcha
+          // depois de a barra ficar limpa por alguns segundos.
+          // Os espinhos são sugestão da textura/geometria, sem
+          // modelar um por um.
+          const cfg=pufferBehavior;
+          const st=s.puffer??={mode:'calm',t:0,away:0,scale:1};
+          s.puffer=st; st.t+=dt;
+          if(st.mode==='calm'){
+            st.scale=1;
+            if(d<cfg.inflateRange){st.mode='inflating'; st.t=0;}
+          }else if(st.mode==='inflating'){
+            const p=Math.min(1,st.t/cfg.inflateTime);
+            const ease=1+2.70158*(p-1)**3+1.70158*(p-1)**2;
+            st.scale=1+(cfg.maxScale-1)*ease;
+            if(p>=1){st.mode='inflated'; st.t=0; st.away=0;}
+          }else if(st.mode==='inflated'){
+            st.scale=cfg.maxScale+.03*sin(time*2.4+s.phase);
+            if(d>cfg.deflateRange){
+              st.away+=dt;
+              if(st.away>cfg.calmTime){st.mode='deflating'; st.t=0;}
+            }else st.away=0;
+          }else{
+            const p=Math.min(1,st.t/cfg.deflateTime);
+            st.scale=cfg.maxScale-(cfg.maxScale-1)*p;
+            if(p>=1){st.mode='calm'; st.scale=1;}
+          }
+          this.put(s.name,u,y+.62+.12*cos(a),v,size*st.scale,s.phase+PI/2+.4*sin(a),0,0,s);
         }else{
           const pitch=-Math.atan(s.dx*sin(s.phase)+s.dz*cos(s.phase))+tilt;
           const roll=Math.atan((s.dx*cos(s.phase)-s.dz*sin(s.phase))*cos(pitch))+sway;
