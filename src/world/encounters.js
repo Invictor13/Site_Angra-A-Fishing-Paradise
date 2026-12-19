@@ -1,4 +1,4 @@
-import {DoubleSide,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
+import {ConeGeometry,DoubleSide,Group,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
 import {bedHeight,chunkSize,oceanHabitat,randomAt} from './seabed-field.js';
 import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
@@ -20,6 +20,20 @@ export const pufferBehavior={inflateRange:1.2,deflateRange:2.5,inflateTime:.4,de
 // mergulho do focinho), altura de vigia sobre a rocha e o passeio
 // lento entre rochas vizinhas (intervalo, raio e velocidade).
 export const papagaioBehavior={peckPeriod:2.6,peckTime:.55,peckDip:.5,hoverHeight:.17,wanderEvery:16,wanderRadius:2.4,wanderSpeed:.3};
+// Evento cardume-baita: a primeira formação chega após firstDelay
+// (s); as seguintes se espaçam entre minInterval e maxInterval (s) e
+// duram duration (s). A bola tem fish peixes (dentro do lote 'shoal'
+// já existente), radius (m) e centro a depth (m) sob a superfície,
+// com birds gaivotas procedurais circulando e mergulhando.
+export const baitBallConfig={firstDelay:150,minInterval:240,maxInterval:420,duration:38,fish:110,radius:1.7,depth:2.3,birds:3};
+// Posição do peixe i da bola no instante t: espiral áurea sobre a
+// esfera, girando em bloco — função pura para o teste conferir o raio.
+export function baitBallOffset(i,time,cfg=baitBallConfig){
+  const a=time*.9+i*2.39996;
+  const yy=1-2*((i+.5)/cfg.fish);
+  const rr=Math.sqrt(Math.max(0,1-yy*yy))*cfg.radius*(.82+.18*sin(time*.7+i));
+  return {x:rr*cos(a),y:yy*cfg.radius*.78+.12*sin(time*1.3+i*1.7),z:rr*sin(a),yaw:a+PI/2};
+}
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
@@ -141,6 +155,29 @@ export class Encounters{
     }
     this.species=Object.values(this.batches);
     this.meshes=this.species.flatMap(b=>b.levels);
+    // Cardume-baita: o jogo não tem modelo de ave — as gaivotas do
+    // evento são procedurais simples (corpo cônico + duas asas que
+    // batem em volta do pivô), escondidas fora do evento.
+    this.bait={next:null,active:false,until:0,x:0,z:0};
+    this.birds=[];
+    const birdMaterial=new MeshBasicMaterial({color:0xf2f4f0,side:DoubleSide});
+    for(let k=0;k<baitBallConfig.birds;k++){
+      const bird=new Group();
+      const body=new Mesh(new ConeGeometry(.06,.52,6).rotateX(PI/2),birdMaterial);
+      bird.add(body);
+      const wings={};
+      for(const s of [-1,1]){
+        const wingGeometry=new PlaneGeometry(.62,.16);
+        wingGeometry.translate(s*.31,0,0);
+        wingGeometry.rotateX(-PI/2);
+        const wing=new Mesh(wingGeometry,birdMaterial);
+        bird.add(wing);
+        wings[s<0?'L':'R']=wing;
+      }
+      bird.visible=false;
+      surfaceGroup.add(bird);
+      this.birds.push({group:bird,wingL:wings.L,wingR:wings.R,phase:k*2.1});
+    }
   }
   put(name,x,y,z,size,yaw,pitch=0,roll=0,identity=null){
     const batch=this.batches[name];
@@ -489,6 +526,43 @@ export class Encounters{
             this.pose.updateMatrix();
             this.shadows.setMatrixAt(this.shadows.count++,this.pose.matrix);
           }
+        }
+      }
+    }
+    // Evento cardume-baita: raro e autolimitado. A bola se ancora em
+    // água aberta a ~30 m do jogador (mar adentro, com fundo fundo o
+    // bastante), gira por duration segundos usando o lote 'shoal' já
+    // existente e some; as gaivotas circulam e mergulham na bola.
+    // Nada aparece na UI — é um evento de mundo para descobrir.
+    {
+      const bb=this.bait,cfg=baitBallConfig;
+      if(bb.next===null)bb.next=time+cfg.firstDelay;
+      if(!bb.active&&time>=bb.next){
+        const m=hypot(eye.x,eye.z)||1;
+        let bx=eye.x+eye.x/m*30,bz=eye.z+eye.z/m*30;
+        if(this.relief.groundAt(bx,bz)>-6){bx=eye.x-eye.x/m*30; bz=eye.z-eye.z/m*30;}
+        if(this.relief.groundAt(bx,bz)<=-6){
+          bb.active=true; bb.x=bx; bb.z=bz; bb.until=time+cfg.duration;
+          console.info('Um cardume-baita se formou em água aberta.');
+        }
+        bb.next=time+cfg.minInterval+randomAt(Math.floor(time),3,7339)*(cfg.maxInterval-cfg.minInterval);
+      }
+      if(bb.active&&time>=bb.until)bb.active=false;
+      for(const b of this.birds)b.group.visible=bb.active;
+      if(bb.active){
+        if(hypot(eye.x-bb.x,eye.z-bb.z)<60)for(let i=0;i<cfg.fish;i++){
+          const o=baitBallOffset(i,time,cfg);
+          this.put('shoal',bb.x+o.x,-cfg.depth+o.y,bb.z+o.z,.3,o.yaw,.06*sin(time*1.3+i),0,i);
+        }
+        for(const b of this.birds){
+          const a=time*.45+b.phase;
+          const cyc=(time+b.phase*3.7)%11,dive=cyc<2.4?sin(cyc/2.4*PI):0;
+          const r=7-3*dive;
+          b.group.position.set(bb.x+r*cos(a),level+6-5.6*dive+.6*sin(time*.8+b.phase),bb.z+r*sin(a));
+          b.group.rotation.set(.45*dive*(cyc<1.2?1:-1),-a,0);
+          const flap=dive>.25?.12:sin(time*9+b.phase)*.55;
+          b.wingR.rotation.z=flap;
+          b.wingL.rotation.z=-flap;
         }
       }
     }
