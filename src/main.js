@@ -27,6 +27,7 @@ import { createHud } from './ui/hud.js';
 import { TouchControls } from './ui/touch-controls.js';
 import { loadBonfim } from './world/bonfim.js';
 import { limestoneColonies, ShoreWetness } from './world/bonfim-shore.js';
+import { BeachFauna } from './world/beach-fauna.js';
 import { dressChapel, loadChapelPhotos } from './world/chapel-pbr.js';
 import { populateBonfimNature } from './world/bonfim-pbr.js';
 import { bakeCoastMap, trackIslandCoast } from './world/coast-map.js';
@@ -93,6 +94,7 @@ async function start() {
   const selectShoreDetails=populateBonfimNature(bonfim.model, ocean, underwater);
   const colonies=limestoneColonies(bonfim.model,ocean.seaLevel);
   if(colonies)underwater.shadeScene(colonies);
+  const beachFauna=new BeachFauna(scene,ocean);
   await reportBoot(89, 'Preparando oceano e reflexos costeiros…');
   const granite = new GranitePass(scene,underwater,seabed.templates,collision);
   const coastView=shoreVisibility(bonfim.model);
@@ -584,6 +586,7 @@ async function start() {
     ilhaVelha.update(destination===1?{position:boat.ports[1].landing}:activeCamera,
       ocean.uniforms.immersed.value,ocean.time,ocean.uniforms.daylight.value,weather.hour,destination===1);
     shoreline.update(ocean,activeCamera.position);
+    beachFauna.update(activeCamera,ocean.time);
     colonies?.selectNear(activeCamera.position,activeCamera);
     selectShoreDetails(activeCamera.position);
 
