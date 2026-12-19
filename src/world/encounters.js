@@ -4,19 +4,21 @@ import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
-const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8};
+const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6};
 export const encounterLimits=limits;
 // Siri-azul (Callinectes): faixas de distância (m), tempos (s) e a
 // profundidade do enterro (fração do tamanho) da exibição de ameaça.
 export const siriBehavior={threatRange:1.5,buryRange:.8,threatTime:1.4,buryDepth:.07,buriedMin:4,buriedVar:4};
 // Linguado: distância que dispara a fuga (m) e o salto ondulante (m, s).
 export const linguadoBehavior={fleeRange:2.5,fleeDistance:3.4,fleeTime:1.6};
+// Ermitão: distância que o fecha na concha e a que o deixa sair (m, s).
+export const ermitaoBehavior={shutRange:1,recoverRange:1.8,maxShut:6};
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
     side:r*cos(i*2.39996),height:.62*r*sin(i*2.39996)};
 });
-const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6};
+const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55};
 
 // Projected diameter as a fraction of viewport height, with hysteresis.
 export function marineLevel(previous,span){
@@ -234,6 +236,8 @@ export class Encounters{
       if(y<=-1&&y>=-6.5)soft.push('preguari','preguari','star');
       // Linguado descansa camuflado no fundo mole, de 1 a 8 m.
       if(y<=-1&&y>=-8)soft.push('linguado','linguado');
+      // Ermitão ocupa conchas vazias no fundo mole raso, perto do preguiari.
+      if(y<=-1.2&&y>=-6)soft.push('ermitao');
       const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:soft;
       const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
@@ -317,6 +321,24 @@ export class Encounters{
             px=s.x; pz=s.z; py=s.y;
             sink=.004+(1-Math.min(1,st.t/.8))*cfg.buryDepth*size;
             if(st.t>=.8){st.mode='roam'; st.calm=time+2.5;}
+          }
+        }
+        if(s.name==='ermitao'){
+          // Ermitão: passeia devagar com a concha emprestada e se
+          // fecha dentro dela quando o jogador encosta; reabre com
+          // a barra limpa (ou por teimosia, no teto de tempo).
+          const cfg=ermitaoBehavior;
+          const st=s.hermit??={mode:'wander',t:0};
+          s.hermit=st; st.t+=dt;
+          if(st.mode==='wander'){
+            const off=.11*sin(s.phase+time*.3);
+            px=s.x+off*cos(s.phase); pz=s.z-off*sin(s.phase);
+            py=this.relief.groundAt(px,pz);
+            if(d<cfg.shutRange){st.mode='shut'; st.t=0;}
+          }else{
+            px=s.x; pz=s.z; py=s.y;
+            sink=.004+Math.min(1,st.t/.3)*.02*size;
+            if((st.t>3&&d>cfg.recoverRange)||st.t>cfg.maxShut){st.mode='wander'; st.t=0;}
           }
         }
         if(s.name==='linguado'){
