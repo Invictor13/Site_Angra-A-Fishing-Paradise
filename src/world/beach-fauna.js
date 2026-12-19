@@ -1,6 +1,6 @@
 import {
-  CircleGeometry,Color,CylinderGeometry,Float32BufferAttribute,Group,InstancedMesh,
-  LatheGeometry,Mesh,MeshStandardMaterial,Object3D,SphereGeometry,Vector2
+  CircleGeometry,Color,CylinderGeometry,DoubleSide,Float32BufferAttribute,Group,InstancedMesh,
+  LatheGeometry,Mesh,MeshStandardMaterial,Object3D,PlaneGeometry,SphereGeometry,Vector2
 } from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bedHeight,randomAt} from './seabed-field.js';
@@ -21,6 +21,12 @@ export const beachFaunaConfig={
   tatuiraMarks:36,
   shells:42,
   emptyShells:5,
+  // Dressing orgânico da Fase 4: sargaço, folhas de mangue e flocos
+  // de espuma encalhados na areia molhada — esparso e sutil.
+  sargassum:9,
+  leaves:26,
+  foamFlecks:30,
+  dressingBand:[.03,.38],
   // A grade costeira modelada da Bonfim (ver beach.js): x -20..20, z -40..32.
   area:{minX:-19,maxX:19,minZ:-39,maxZ:31},
 };
@@ -203,6 +209,71 @@ export class BeachFauna{
       this.group.add(mesh);
       return mesh;
     });
+
+    // Dressing orgânico (Fase 4): tufos de sargaço — três planos
+    // cruzados e amarrotados em tons de marrom —, folhas de mangue
+    // verde-escuras e flocos de espuma, tudo instanciado e plantado
+    // pela mesma grade costeira das conchas, com sementes fixas.
+    const tangle=[];
+    for(let k=0;k<3;k++){
+      const plane=new PlaneGeometry(.30,.17);
+      plane.rotateX(-PI/2+(k-1)*.5);
+      plane.rotateY(k*1.05);
+      tangle.push(tinted(plane,k%2?0x77572a:0x8f6d33));
+    }
+    const sargassumSpots=chooseShoreSpots(heightAt,
+      {band:beachFaunaConfig.dressingBand,count:beachFaunaConfig.sargassum,spacing:2.6,seed:7335});
+    this.sargassum=new InstancedMesh(mergeGeometries(tangle),
+      new MeshStandardMaterial({vertexColors:true,roughness:1,side:DoubleSide}),
+      beachFaunaConfig.sargassum);
+    for(const p of tangle)p.dispose();
+    this.sargassum.name='Sargaco';
+    this.sargassum.count=sargassumSpots.length;
+    sargassumSpots.forEach((s,i)=>{
+      this.pose.position.set(s.x,s.y+.012,s.z);
+      this.pose.rotation.set(0,randomAt(i,1,741)*PI*2,0);
+      this.pose.scale.setScalar(.8+randomAt(i,2,741)*.7);
+      this.pose.updateMatrix();
+      this.sargassum.setMatrixAt(i,this.pose.matrix);
+    });
+    this.group.add(this.sargassum);
+
+    const leafGeometry=new PlaneGeometry(.10,.055);
+    leafGeometry.rotateX(-PI/2);
+    const leafSpots=chooseShoreSpots(heightAt,
+      {band:beachFaunaConfig.dressingBand,count:beachFaunaConfig.leaves,spacing:.8,seed:7336});
+    this.leaves=new InstancedMesh(leafGeometry,
+      new MeshStandardMaterial({roughness:.9,side:DoubleSide}),beachFaunaConfig.leaves);
+    this.leaves.name='FolhasMangue';
+    this.leaves.count=leafSpots.length;
+    const greens=[0x2e4d26,0x3c6130,0x243d1f,0x54682c].map(h=>new Color(h));
+    leafSpots.forEach((s,i)=>{
+      this.pose.position.set(s.x,s.y+.006,s.z);
+      this.pose.rotation.set((randomAt(i,1,742)-.5)*.35,randomAt(i,2,742)*PI*2,(randomAt(i,3,742)-.5)*.35);
+      this.pose.scale.setScalar(.8+randomAt(i,4,742)*.6);
+      this.pose.updateMatrix();
+      this.leaves.setMatrixAt(i,this.pose.matrix);
+      this.leaves.setColorAt(i,greens[i%greens.length]);
+    });
+    this.group.add(this.leaves);
+
+    const fleckGeometry=new CircleGeometry(.032,7);
+    fleckGeometry.rotateX(-PI/2);
+    const fleckSpots=chooseShoreSpots(heightAt,
+      {band:beachFaunaConfig.swashBand,count:beachFaunaConfig.foamFlecks,spacing:.7,seed:7337});
+    this.flecks=new InstancedMesh(tinted(fleckGeometry,0xf6f1e2),
+      new MeshStandardMaterial({vertexColors:true,roughness:1,polygonOffset:true,polygonOffsetFactor:-1}),
+      beachFaunaConfig.foamFlecks);
+    this.flecks.name='FlocosEspuma';
+    this.flecks.count=fleckSpots.length;
+    fleckSpots.forEach((s,i)=>{
+      this.pose.position.set(s.x,s.y+.005,s.z);
+      this.pose.rotation.set(0,randomAt(i,1,743)*PI,0);
+      this.pose.scale.set(.6+randomAt(i,2,743)*1.3,1,.5+randomAt(i,3,743)*.9);
+      this.pose.updateMatrix();
+      this.flecks.setMatrixAt(i,this.pose.matrix);
+    });
+    this.group.add(this.flecks);
   }
   pickTarget(crab){
     const b=crab.burrow;

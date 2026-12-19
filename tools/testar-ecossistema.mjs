@@ -7,6 +7,7 @@ import { migrateRecords } from '../src/fishing/progression.js';
 import { marineGeometry } from '../src/world/marine-models.js';
 import {
   encounterLimits, siriBehavior, linguadoBehavior, ermitaoBehavior,
+  pufferBehavior, papagaioBehavior, baitBallConfig, baitBallOffset,
 } from '../src/world/encounters.js';
 import {
   beachFaunaConfig, chooseShoreSpots, ghostCrabGeometry,
@@ -155,6 +156,72 @@ for(const detail of [0,1,2]){
   finite(hermit);
   const triangles=(hermit.index?.count??hermit.attributes.position.count)/3;
   assert(triangles<2600,'ermitão detalhe '+detail+' pesou '+triangles+' triângulos');
+}
+
+// Fase 4 — baiacu: infla rápido e perto, murcha longe e com calma;
+// a escala cheia fica no tamanho de um baiacu inflado de verdade.
+assert(encounterLimits.puffer>0,'baiacu fora dos limites de encounters');
+assert(pufferBehavior.inflateRange>=1&&pufferBehavior.inflateRange<=1.5,
+  'faixa de inflação do baiacu fora do esperado: '+pufferBehavior.inflateRange);
+assert(pufferBehavior.deflateRange>pufferBehavior.inflateRange,
+  'baiacu murcha antes de inflar');
+assert(pufferBehavior.inflateTime>=.3&&pufferBehavior.inflateTime<=.5,
+  'inflação do baiacu fora de ~0,4 s: '+pufferBehavior.inflateTime);
+assert(pufferBehavior.maxScale>=1.7&&pufferBehavior.maxScale<=1.9,
+  'escala do baiacu inflado fora da faixa: '+pufferBehavior.maxScale);
+assert(pufferBehavior.calmTime>=1.5,'baiacu murcha cedo demais');
+
+// Fase 4 — peixe-papagaio: registrado, com o ciclo de raspagem
+// configurado e a geometria robusta dentro do orçamento.
+assert(encounterLimits.papagaio>0,'papagaio fora dos limites de encounters');
+assert(papagaioBehavior.peckTime<papagaioBehavior.peckPeriod,
+  'bicada do papagaio não cabe no ciclo');
+assert(papagaioBehavior.peckDip>.3&&papagaioBehavior.peckDip<.7,
+  'mergulho da bicada fora da faixa: '+papagaioBehavior.peckDip);
+assert(papagaioBehavior.wanderSpeed>0&&papagaioBehavior.wanderRadius>1,
+  'papagaio sem passeio entre rochas');
+for(const detail of [0,1,2]){
+  const parrot=marineGeometry('papagaio',detail);
+  finite(parrot);
+  const triangles=(parrot.index?.count??parrot.attributes.position.count)/3;
+  assert(triangles<2600,'papagaio detalhe '+detail+' pesou '+triangles+' triângulos');
+}
+
+// Fase 4 — cardume-baita: evento raro, curto e barato; a bola nunca
+// escapa do raio configurado e o cardume cabe no lote 'shoal'.
+assert(baitBallConfig.duration>=30&&baitBallConfig.duration<=45,
+  'duração do cardume-baita fora da faixa: '+baitBallConfig.duration);
+assert(baitBallConfig.minInterval>=120&&baitBallConfig.maxInterval>baitBallConfig.minInterval,
+  'intervalo do cardume-baita apertado demais');
+assert(baitBallConfig.firstDelay>=60,'primeiro cardume-baita cedo demais');
+assert(baitBallConfig.fish<=encounterLimits.shoal,'cardume-baita estoura o lote shoal');
+assert(baitBallConfig.birds>=2&&baitBallConfig.birds<=3,'aves do evento fora de 2–3');
+for(let t=0;t<40;t+=.37)for(let i=0;i<baitBallConfig.fish;i++){
+  const o=baitBallOffset(i,t);
+  assert(Number.isFinite(o.x+o.y+o.z+o.yaw),'offset do cardume-baita não finito');
+  assert(Math.hypot(o.x,o.z)<=baitBallConfig.radius*1.01,
+    'peixe fora da bola: '+Math.hypot(o.x,o.z));
+  assert(Math.abs(o.y)<=baitBallConfig.radius,'bola alta demais: '+o.y);
+}
+
+// Fase 4 — dressing orgânico: contagens esparsas na faixa molhada.
+assert(beachFaunaConfig.sargassum>0&&beachFaunaConfig.sargassum<=14,
+  'sargaço fora da faixa esparsa: '+beachFaunaConfig.sargassum);
+assert(beachFaunaConfig.leaves>=10&&beachFaunaConfig.leaves<=40,
+  'folhas de mangue fora da faixa: '+beachFaunaConfig.leaves);
+assert(beachFaunaConfig.foamFlecks>=10&&beachFaunaConfig.foamFlecks<=40,
+  'flocos de espuma fora da faixa: '+beachFaunaConfig.foamFlecks);
+assert(beachFaunaConfig.dressingBand[0]>=0&&beachFaunaConfig.dressingBand[1]<=.6,
+  'faixa do dressing fora da areia molhada: '+beachFaunaConfig.dressingBand);
+{
+  const heightAt=(x,z)=>1.0-(z+30)*.045;
+  const spots=chooseShoreSpots(heightAt,
+    {band:beachFaunaConfig.dressingBand,count:beachFaunaConfig.sargassum,spacing:2.6,seed:7335});
+  assert(spots.length>0,'nenhum ponto de dressing na praia sintética');
+  for(const s of spots){
+    assert(s.y>=beachFaunaConfig.dressingBand[0]&&s.y<=beachFaunaConfig.dressingBand[1],
+      'dressing fora da faixa molhada: '+s.y);
+  }
 }
 
 console.log('testar-ecossistema: OK');

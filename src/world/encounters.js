@@ -1,10 +1,10 @@
-import {DoubleSide,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
+import {ConeGeometry,DoubleSide,Group,InstancedBufferAttribute,InstancedMesh,Mesh,MeshBasicMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,ShaderMaterial,Sphere} from 'three';
 import {bedHeight,chunkSize,oceanHabitat,randomAt} from './seabed-field.js';
 import {marineGeometry} from './marine-models.js';
 import {DolphinSurface,surfacing} from './dolphin-surface.js';
 
 const {sin,cos,PI,hypot}=Math;
-const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6};
+const limits={dolphin:5,shark:2,whaleShark:1,shoal:224,star:16,urchin:20,siri:8,crab:8,goia:8,anemone:15,puffer:6,preguari:12,linguado:8,ermitao:6,papagaio:6};
 export const encounterLimits=limits;
 // Siri-azul (Callinectes): faixas de distância (m), tempos (s) e a
 // profundidade do enterro (fração do tamanho) da exibição de ameaça.
@@ -13,12 +13,33 @@ export const siriBehavior={threatRange:1.5,buryRange:.8,threatTime:1.4,buryDepth
 export const linguadoBehavior={fleeRange:2.5,fleeDistance:3.4,fleeTime:1.6};
 // Ermitão: distância que o fecha na concha e a que o deixa sair (m, s).
 export const ermitaoBehavior={shutRange:1,recoverRange:1.8,maxShut:6};
+// Baiacu: distâncias que disparam a inflação e a murcha (m), tempos
+// da inflação/murcha e da calma exigida longe (s) e a escala cheia.
+export const pufferBehavior={inflateRange:1.2,deflateRange:2.5,inflateTime:.4,deflateTime:.7,calmTime:2,maxScale:1.8};
+// Peixe-papagaio: ciclo da bicada de raspagem (período, duração e
+// mergulho do focinho), altura de vigia sobre a rocha e o passeio
+// lento entre rochas vizinhas (intervalo, raio e velocidade).
+export const papagaioBehavior={peckPeriod:2.6,peckTime:.55,peckDip:.5,hoverHeight:.17,wanderEvery:16,wanderRadius:2.4,wanderSpeed:.3};
+// Evento cardume-baita: a primeira formação chega após firstDelay
+// (s); as seguintes se espaçam entre minInterval e maxInterval (s) e
+// duram duration (s). A bola tem fish peixes (dentro do lote 'shoal'
+// já existente), radius (m) e centro a depth (m) sob a superfície,
+// com birds gaivotas procedurais circulando e mergulhando.
+export const baitBallConfig={firstDelay:150,minInterval:240,maxInterval:420,duration:38,fish:110,radius:1.7,depth:2.3,birds:3};
+// Posição do peixe i da bola no instante t: espiral áurea sobre a
+// esfera, girando em bloco — função pura para o teste conferir o raio.
+export function baitBallOffset(i,time,cfg=baitBallConfig){
+  const a=time*.9+i*2.39996;
+  const yy=1-2*((i+.5)/cfg.fish);
+  const rr=Math.sqrt(Math.max(0,1-yy*yy))*cfg.radius*(.82+.18*sin(time*.7+i));
+  return {x:rr*cos(a),y:yy*cfg.radius*.78+.12*sin(time*1.3+i*1.7),z:rr*sin(a),yaw:a+PI/2};
+}
 const school=Array.from({length:limits.shoal},(_,i)=>{
   const r=2.48*Math.sqrt((i+.5)/limits.shoal);
   return {offset:(randomAt(i,7,111)-.5)*12,size:.23+.18*randomAt(i,7,109),
     side:r*cos(i*2.39996),height:.62*r*sin(i*2.39996)};
 });
-const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55};
+const roughness={dolphin:.28,shark:.39,whaleShark:.43,anemone:.31,star:.66,urchin:.53,puffer:.34,preguari:.52,linguado:.6,ermitao:.55,papagaio:.5};
 
 // Projected diameter as a fraction of viewport height, with hysteresis.
 export function marineLevel(previous,span){
@@ -134,6 +155,29 @@ export class Encounters{
     }
     this.species=Object.values(this.batches);
     this.meshes=this.species.flatMap(b=>b.levels);
+    // Cardume-baita: o jogo não tem modelo de ave — as gaivotas do
+    // evento são procedurais simples (corpo cônico + duas asas que
+    // batem em volta do pivô), escondidas fora do evento.
+    this.bait={next:null,active:false,until:0,x:0,z:0};
+    this.birds=[];
+    const birdMaterial=new MeshBasicMaterial({color:0xf2f4f0,side:DoubleSide});
+    for(let k=0;k<baitBallConfig.birds;k++){
+      const bird=new Group();
+      const body=new Mesh(new ConeGeometry(.06,.52,6).rotateX(PI/2),birdMaterial);
+      bird.add(body);
+      const wings={};
+      for(const s of [-1,1]){
+        const wingGeometry=new PlaneGeometry(.62,.16);
+        wingGeometry.translate(s*.31,0,0);
+        wingGeometry.rotateX(-PI/2);
+        const wing=new Mesh(wingGeometry,birdMaterial);
+        bird.add(wing);
+        wings[s<0?'L':'R']=wing;
+      }
+      bird.visible=false;
+      surfaceGroup.add(bird);
+      this.birds.push({group:bird,wingL:wings.L,wingR:wings.R,phase:k*2.1});
+    }
   }
   put(name,x,y,z,size,yaw,pitch=0,roll=0,identity=null){
     const batch=this.batches[name];
@@ -238,7 +282,8 @@ export class Encounters{
       if(y<=-1&&y>=-8)soft.push('linguado','linguado');
       // Ermitão ocupa conchas vazias no fundo mole raso, perto do preguiari.
       if(y<=-1.2&&y>=-6)soft.push('ermitao');
-      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone']:soft;
+      // Peixe-papagaio raspa alga de rocha e coral: entra nas opções duras.
+      const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone','papagaio','papagaio']:soft;
       const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
       if(rocks.some(o=>hypot(o.x-u,o.z-v)<o.reach+.08))continue;
@@ -374,6 +419,43 @@ export class Encounters{
             if(st.t>=.8){st.mode='rest'; st.calm=time+3;}
           }
         }
+        if(s.name==='papagaio'){
+          // Peixe-papagaio: paira junto à rocha e "raspa" — bicadas
+          // curtas com o focinho na superfície, com pausas, para
+          // comer a alga; de tempos em tempos desliza devagar até
+          // uma rocha vizinha e recomeça.
+          const cfg=papagaioBehavior;
+          const st=s.parrot??={mode:'hover',t:0,next:time+6+s.phase*3,hx:s.x,hz:s.z,tx:s.x,tz:s.z};
+          s.parrot=st; st.t+=dt;
+          if(st.mode==='hover'){
+            px=s.x; pz=s.z; py=this.relief.groundAt(px,pz)+cfg.hoverHeight;
+            yaw=s.phase;
+            const cyc=(time+s.phase*1.7)%cfg.peckPeriod;
+            if(cyc<cfg.peckTime){
+              const p=sin(PI*cyc/cfg.peckTime);
+              tilt=p*cfg.peckDip; py-=p*.05;
+            }
+            if(time>=st.next){
+              const a=s.phase+time*.37;
+              st.tx=st.hx+cos(a)*cfg.wanderRadius*(.5+.5*sin(s.phase*7));
+              st.tz=st.hz+sin(a)*cfg.wanderRadius*(.5+.5*cos(s.phase*5));
+              st.mode='wander'; st.t=0;
+            }
+          }else{
+            const dx=st.tx-s.x,dz=st.tz-s.z,dist=hypot(dx,dz);
+            if(dist<.05){
+              s.x=st.tx; s.z=st.tz;
+              st.mode='hover'; st.t=0;
+              st.next=time+cfg.wanderEvery*(.7+.6*sin(s.phase*3));
+            }else{
+              const step=Math.min(dist,cfg.wanderSpeed*dt);
+              s.x+=dx/dist*step; s.z+=dz/dist*step;
+              yaw=Math.atan2(dx,dz);
+            }
+            px=s.x; pz=s.z;
+            py=this.relief.groundAt(px,pz)+cfg.hoverHeight+.02*sin(time*2.1+s.phase);
+          }
+        }
         if(s.name==='preguari'){
           // Quase sempre parado, meio enterrado. De tempos em tempos anda
           // AOS PULOS (o opérculo em foice empurra a concha), com poeira de
@@ -405,7 +487,35 @@ export class Encounters{
           }else{px=s.x; pz=s.z; py=s.y;}
         }
         if(puffer){
-          this.put(s.name,u,y+.62+.12*cos(a),v,size*(1+.38*Math.max(0,1-d/1.6)),s.phase+PI/2+.4*sin(a),0,0,s);
+          // Baiacu: jogador colado e ele infla — cresce com um
+          // solavanco elástico em ~0,4 s (easeOutBack), segura
+          // inflado enquanto o jogador fica por perto e só murcha
+          // depois de a barra ficar limpa por alguns segundos.
+          // Os espinhos são sugestão da textura/geometria, sem
+          // modelar um por um.
+          const cfg=pufferBehavior;
+          const st=s.puffer??={mode:'calm',t:0,away:0,scale:1};
+          s.puffer=st; st.t+=dt;
+          if(st.mode==='calm'){
+            st.scale=1;
+            if(d<cfg.inflateRange){st.mode='inflating'; st.t=0;}
+          }else if(st.mode==='inflating'){
+            const p=Math.min(1,st.t/cfg.inflateTime);
+            const ease=1+2.70158*(p-1)**3+1.70158*(p-1)**2;
+            st.scale=1+(cfg.maxScale-1)*ease;
+            if(p>=1){st.mode='inflated'; st.t=0; st.away=0;}
+          }else if(st.mode==='inflated'){
+            st.scale=cfg.maxScale+.03*sin(time*2.4+s.phase);
+            if(d>cfg.deflateRange){
+              st.away+=dt;
+              if(st.away>cfg.calmTime){st.mode='deflating'; st.t=0;}
+            }else st.away=0;
+          }else{
+            const p=Math.min(1,st.t/cfg.deflateTime);
+            st.scale=cfg.maxScale-(cfg.maxScale-1)*p;
+            if(p>=1){st.mode='calm'; st.scale=1;}
+          }
+          this.put(s.name,u,y+.62+.12*cos(a),v,size*st.scale,s.phase+PI/2+.4*sin(a),0,0,s);
         }else{
           const pitch=-Math.atan(s.dx*sin(s.phase)+s.dz*cos(s.phase))+tilt;
           const roll=Math.atan((s.dx*cos(s.phase)-s.dz*sin(s.phase))*cos(pitch))+sway;
@@ -416,6 +526,43 @@ export class Encounters{
             this.pose.updateMatrix();
             this.shadows.setMatrixAt(this.shadows.count++,this.pose.matrix);
           }
+        }
+      }
+    }
+    // Evento cardume-baita: raro e autolimitado. A bola se ancora em
+    // água aberta a ~30 m do jogador (mar adentro, com fundo fundo o
+    // bastante), gira por duration segundos usando o lote 'shoal' já
+    // existente e some; as gaivotas circulam e mergulham na bola.
+    // Nada aparece na UI — é um evento de mundo para descobrir.
+    {
+      const bb=this.bait,cfg=baitBallConfig;
+      if(bb.next===null)bb.next=time+cfg.firstDelay;
+      if(!bb.active&&time>=bb.next){
+        const m=hypot(eye.x,eye.z)||1;
+        let bx=eye.x+eye.x/m*30,bz=eye.z+eye.z/m*30;
+        if(this.relief.groundAt(bx,bz)>-6){bx=eye.x-eye.x/m*30; bz=eye.z-eye.z/m*30;}
+        if(this.relief.groundAt(bx,bz)<=-6){
+          bb.active=true; bb.x=bx; bb.z=bz; bb.until=time+cfg.duration;
+          console.info('Um cardume-baita se formou em água aberta.');
+        }
+        bb.next=time+cfg.minInterval+randomAt(Math.floor(time),3,7339)*(cfg.maxInterval-cfg.minInterval);
+      }
+      if(bb.active&&time>=bb.until)bb.active=false;
+      for(const b of this.birds)b.group.visible=bb.active;
+      if(bb.active){
+        if(hypot(eye.x-bb.x,eye.z-bb.z)<60)for(let i=0;i<cfg.fish;i++){
+          const o=baitBallOffset(i,time,cfg);
+          this.put('shoal',bb.x+o.x,-cfg.depth+o.y,bb.z+o.z,.3,o.yaw,.06*sin(time*1.3+i),0,i);
+        }
+        for(const b of this.birds){
+          const a=time*.45+b.phase;
+          const cyc=(time+b.phase*3.7)%11,dive=cyc<2.4?sin(cyc/2.4*PI):0;
+          const r=7-3*dive;
+          b.group.position.set(bb.x+r*cos(a),level+6-5.6*dive+.6*sin(time*.8+b.phase),bb.z+r*sin(a));
+          b.group.rotation.set(.45*dive*(cyc<1.2?1:-1),-a,0);
+          const flap=dive>.25?.12:sin(time*9+b.phase)*.55;
+          b.wingR.rotation.z=flap;
+          b.wingL.rotation.z=-flap;
         }
       }
     }
