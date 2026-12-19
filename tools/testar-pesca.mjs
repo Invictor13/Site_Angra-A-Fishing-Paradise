@@ -8,7 +8,7 @@ import { chooseSpecies,species } from '../src/fishing/species.js';
 async function test(){
  const scene=new Scene(), camera=new PerspectiveCamera();
  const gear=await loadFishingGear(scene,camera);
- assert.equal(gear.fishModels.size,7);
+ assert.equal(gear.fishModels.size,8);
  const ocean={time:0,surface:()=>0,wake:{emit(){}}};
  const weather={daylight:.2,twilight:.9,rain:.72};
  const cast={origin:new Vector3(),direction:new Vector3(0,0,-1),landing:new Vector3(0,0,-8),distance:8,reach:1.55,weather,habitat:{name:'Recife'}};
