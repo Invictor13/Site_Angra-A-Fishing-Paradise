@@ -193,6 +193,24 @@ export function marineGeometry(name,detail=1){
     }
     g.oval(0,0,-.174,.009,.046,.054,0xbca045);
     g.oval(0,-.013,.163,.026,.012,.011,0x91593e);
+  }else if(name==='linguado'){
+    // Linguado: corpo oval MUITO achatado sobre a areia, os dois olhos
+    // no lado de cima e a borda em franjas. A cor é um mosqueado de
+    // areia (três tons sorteados por vértice) — a camuflagem é a
+    // própria pintura. +Z é a cabeça.
+    const prof=[[-.170,.001],[-.155,.048],[-.115,.082],[-.050,.099],[.020,.102],
+      [.080,.090],[.130,.068],[.160,.038],[.175,.001]];
+    g.loft(prof.length,20,(i,a)=>{
+      const [z,w]=prof[i];
+      const frill=1+.07*sin(z*46+1.3);
+      const x=cos(a)*w*frill;
+      const y=.013+sin(a)*.0105*(.35+.65*w/.102);
+      const m=randomAt(Math.round((x+.21)*46),Math.round((z+.21)*46),918);
+      const hex=m>.74?0x8a6f4d:m>.42?0xb59a68:0xcdb380;
+      return [x,y,z,hex,.82+.18*sin(a)];
+    });
+    // Os dois olhos no lado de cima, perto da cabeça.
+    for(const s of [-1,1])g.oval(s*.027,.0245,.104,.0085,.006,.0085,0x17130e,6);
   }else if(name==='preguari'){
     // Strombus pugilis: uma espira curta de voltas crescentes sobre a
     // grande volta do corpo, terminando no lábio externo alargado.
