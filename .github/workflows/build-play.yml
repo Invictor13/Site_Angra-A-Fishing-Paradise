@@ -4,40 +4,32 @@
 # Para ativar: copie este conteudo para .github/workflows/build-play.yml
 # (interface web do GitHub ou clone local) e mergeie na main.
 name: Build play/
-
 on:
   push:
     branches: [main]
     paths-ignore:
       - 'play/**'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 concurrency:
   group: build-play
   cancel-in-progress: false
-
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - name: Install esbuild
         run: npm install --global esbuild
-
       - name: Build play/ (tools/build.ps1)
         shell: powershell
-        run: .\tools\build.ps1
-
+        run: .\tools\build.ps1 -Esbuild esbuild.cmd
       - name: Commit play/ back to main
         shell: powershell
         run: |
