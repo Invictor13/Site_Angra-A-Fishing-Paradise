@@ -22,10 +22,10 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -36,7 +36,7 @@ jobs:
 
       - name: Build play/ (tools/build.ps1)
         shell: powershell
-        run: .\tools\build.ps1
+        run: .\tools\build.ps1 -Esbuild esbuild.cmd
 
       - name: Commit play/ back to main
         shell: powershell
