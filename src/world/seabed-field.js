@@ -123,6 +123,44 @@ export function coastalMixture(x,z){
   return {sand,reef:1-sand-granite,granite};
 }
 
+// The island's near ecosystem is one continuous world-space field, shared by
+// rock colonies, sediment pigmentation and fish. No rectangular biome borders.
+export function bonfimEcologyWeight(x,z){
+  return 1-smooth(52,84,Math.hypot(x,(z+5)*.85));
+}
+export function bonfimEcology(x,z,depth,slope=0){
+  const blend=bonfimEcologyWeight(x,z);
+  if(!blend)return null;
+  depth??=-bedHeight(x,z);
+  const radius=Math.hypot(x,(z+5)*.85);
+  const zone=(cx,cz,rx,rz)=>1-smooth(.38,1,Math.hypot((x-cx)/rx,(z-cz)/rz));
+  const mosaic=noise(x/9,z/9,6760),small=noise(x/4.5,z/4.5,6761);
+  const shelter=noise(x/19,z/19,6762);
+  // Keep the pier/prainha, the named sand bank and the access routes clear.
+  const cove=Math.max(zone(17,9,14,14),zone(9,-8,12,13));
+  const access=(1-smooth(2.1,5.2,Math.abs(x-(17+.31*z+2.3*Math.sin(z*.16)))))*smooth(-10,-2,z)*(1-smooth(29,43,z));
+  const reefLane=(1-smooth(1.5,4.2,Math.abs(z+6-2.8*Math.sin((x-29)*.14))))*smooth(24,31,x)*(1-smooth(52,61,x));
+  const bank=bankCover(x,z);
+  const channel=Math.max(bank,cove*.94,access*.95,reefLane*.88);
+  const offshore=smooth(2.0,4.6,depth);
+  const hardField=Math.max(zone(17,-25,15,25)*.90,zone(34,-35,25,23),zone(44,-15,33,27)*.94,
+    zone(57,0,26,21)*.83,zone(-24,-31,19,17)*.87,.23+.64*mosaic);
+  const grassZone=Math.max(zone(-36,54,34,34),zone(-28,23,18,21)*.92,zone(27,24,18,17)*.8,zone(-22,-12,17,21)*.85);
+  const grassLight=smooth(1.8,3.1,depth)*(1-smooth(6.3,10,depth));
+  const hard=offshore*(1-channel)*Math.min(1,hardField*(.80+.31*small)*(1-.78*grassZone*grassLight)+.26*smooth(.22,.82,slope));
+  const reefZone=Math.max(zone(44,-15,32,26),zone(53,6,23,19)*.82,zone(-28,-38,23,17)*.72);
+  const reefGate=smooth(3.7,6.5,depth)*smooth(23,39,radius)*(1-smooth(17,24,depth));
+  const reef=hard*reefGate*reefZone*(.62+.38*shelter)*(1-.42*smooth(.40,1.05,slope));
+  const granite=hard-reef;
+  const meadow=(1-hard)*(1-channel)*grassZone*grassLight*(.76+.24*smooth(.19,.74,mosaic))*(1-smooth(.25,.72,slope));
+  const weights={sand:Math.max(0,1-granite-reef-meadow),meadow,reef,granite,deep:0,gorge:0};
+  let kind='sand';
+  for(const key of ['meadow','reef','granite'])if(weights[key]>weights[kind])kind=key;
+  // Bedding and runner direction vary across the same large-scale current.
+  const strike=-.58+1.22*(noise(x/24,z/24,6763)-.5)+.34*Math.sin(z*.058);
+  return {blend,kind,weights,channel,cover:mosaic,patch:small,reefGate,strike,flow:shelter,depth};
+}
+
 export function biomeAt(x,z) {
   const value=biomeValue(x,z);
   return biomes[value<.36?0:value<.59?1:2];
@@ -509,7 +547,8 @@ export function offshoreSite(x,z) {
   if(bankDistance(x,z)<=0)return {id:'BancoBonfim',name:'Banco de areia da Bonfim',fish:'Parati'};
   if (outsideAuthored(x,z)<.82) return null;
   const ecology=oceanHabitat(x,z);
-  const biome=ecology?.biome??biomeAt(x,z);
+  const coastal=bonfimEcology(x,z);
+  const biome=ecology?.biome??(coastal?.blend>.55?oceanBiomes[coastal.kind]:biomeAt(x,z));
   const depth = ecology?.depth??-bedHeight(x,z);
   let habitat = ecology ? biome.name : depth>65 ? 'Bacia oceânica' : depth>33 ? 'Fundos profundos' :
     depth>16 ? 'Talude rochoso' : biome.name;

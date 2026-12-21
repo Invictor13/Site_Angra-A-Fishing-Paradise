@@ -11,6 +11,10 @@ async function test(){
   const bed=new ProceduralSeabed(scene,new Underwater(scene,sea));
   await bed.prepare();
   const {batches}=bed.encounters;
+  camera.position.set(19,-2,12);
+  bed.update(camera,true,1);
+  const robalo=bed.wildlife.batches.find(batch=>batch.name==='robalo');
+  assert(bed.wildlife.robaloReady&&robalo?.count>0,'GLB do robalo deve aparecer no píer');
   assert.equal(marineLevel(0,.08),0);
   assert.equal(marineLevel(1,.08),1);
   assert.equal(marineLevel(2,.27),2);
@@ -78,8 +82,21 @@ async function test(){
     for(let i=0;i<10;i++)bed.update(camera,true,15+i/30);
     for(const [name,batch] of Object.entries(batches))if(batch.count)seen.add(name);
   }
+  // Seek the blue crab on its generated sand habitat rather than assuming
+  // that a fixed offshore transect passes within its draw distance.
+  for(const [x,z] of [[18,12],[-35,54],[7,49],[42,-19],[-270,84]]){
+    if(seen.has('siri'))break;
+    camera.position.set(x,bedHeight(x,z)+1.1,z);
+    for(let i=0;i<10;i++)bed.update(camera,true,19+i/30);
+    const siri=[...bed.chunks.values()].flatMap(tile=>tile.userData.residents??[]).find(site=>site.name==='siri');
+    if(!siri)continue;
+    camera.position.set(siri.x,siri.y+1,siri.z+2);
+    camera.lookAt(siri.x,siri.y+.1,siri.z);
+    bed.update(camera,true,20);
+    if(batches.siri.count)seen.add('siri');
+  }
   console.log([...seen].join(','));
-  for(const name of ['urchin','anemone','star','crab','siri','goia','puffer'])assert(seen.has(name),name);
+  for(const name of ['urchin','anemone','star','crab','siri','goia','puffer','preguari'])assert(seen.has(name),name);
   let contacts=0;
   for(let i=0;i<=520;i++){
     tidePoolView.pose(camera,i/20,0);

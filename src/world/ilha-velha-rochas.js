@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { riverRows } from './ilha-velha-aguas.js';
+import { distToForestTrail } from './ilha-velha-trilhas.js';
 import { randomAt } from './seabed-field.js';
 
 const { sin, cos, abs, pow, max, min, sqrt } = Math;
@@ -20,7 +21,7 @@ function fracturePlanes(seed, count, minD = 0.56, spanD = 0.36) {
   return planes;
 }
 
-function sculptBlock(opts) {
+export function sculptBlock(opts) {
   const {
     detail = 1, rx = 1, ry = 1, rz = 1, seed = 1,
     strataFreq = 4.5, strataAmp = 0.09,
@@ -648,8 +649,17 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
     shelf: [], slab: [], wedge: [], wall: [],
     boulderA: [], boulderB: [], pinnacle: [], crag: [],
   };
+  const toUV = (x, z) => {
+    const dx = x - origin.x, dz = z - origin.z;
+    return [429 - F.z * dx + F.x * dz, 46 + F.x * dx + F.z * dz];
+  };
   // zone: 0 = coast/sea, 1 = beach/village wall, 2 = high mountain
   const push = (kind, x, y, z, sx, sy, sz, yaw, pitch, roll, hexTint, zone = 0) => {
+    // Keep EVERY forest trail, bridge, lakeside boardwalk and cabin veranda completely boulder-free!
+    const [u, v] = toUV(x, z);
+    const big = kind.startsWith('mega') || kind.startsWith('mountain') || kind === 'wall' || kind === 'pinnacle';
+    const rockR = max(sx, sz) * (big ? 4.4 : 2.3);
+    if (distToForestTrail(u, v) < rockR + 2.8) return;
     lists[kind].push({ x, y, z, sx, sy, sz, yaw, pitch, roll, hexTint, zone });
   };
   const palette = [0xf2eee6, 0xe8e2d8, 0xf7f4ee, 0xdad4c8, 0xede7dc, 0xe0dad0, 0xf5efe4];

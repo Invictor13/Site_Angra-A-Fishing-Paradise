@@ -265,8 +265,10 @@ export class GranitePass {
   }
 
   update(camera,time,hybrid) {
-    this.group.visible=this.underwater.ocean.uniforms.immersed.value>.34 &&
-      camera.position.distanceToSquared(this.group.position)<46*46;
+    const immersed=this.underwater.ocean.uniforms.immersed.value>.34;
+    const surface=(this.underwater.ocean.uniforms.surfaceVisibility?.value??0)>.015;
+    this.group.visible=(immersed||surface) &&
+      camera.position.distanceToSquared(this.group.position)<(immersed?46:24)**2;
     if(!this.group.visible)return;
     this.eye.subVectors(camera.position,this.group.position);
     camera.getWorldDirection(this.direction);

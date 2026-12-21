@@ -9,7 +9,9 @@ import cottonUrl from '../modelos/Ambientes/ilha-velha/fabric_pattern_07_col_1_1
 import facesUrl from '../modelos/Ambientes/ilha-velha/rostos.webp';
 import {crossing,villagePort} from './navigation/crossing.js';
 import { SandTracks } from './world/sand-tracks.js';
-import { chunkSize, exitTunnel } from './world/seabed-field.js';
+import { chunkSize, exitTunnel, bedHeight } from './world/seabed-field.js';
+import { visibleWater, surfaceOceanVisibility } from './world/coastal-ocean.js';
+import { residentSurfaceRadius } from './world/surface-optics.js';
 import { createView, warmVisible, warmDive, divePreview, shoreVisibility } from './core/view.js';
 import { SeaMirror } from './world/mirror.js';
 import { Lens } from './world/lens.js';
@@ -22,6 +24,7 @@ import { Boat, bonfimPort, loadBoat } from './navigation/boat.js';
 import { Input } from './player/input.js';
 import { Dive } from './player/dive.js';
 import { Player } from './player/player.js';
+import { loadProtagonist } from './player/protagonist.js';
 import { loadPlayerBody } from './player/body.js';
 import { createHud } from './ui/hud.js';
 import { TouchControls } from './ui/touch-controls.js';
@@ -114,7 +117,11 @@ async function start() {
   const lens=new Lens(scene,ocean);
   const particles=new DiveParticles(scene,ocean,underwater.lamp);
   const fishing = new Fishing(markers, collision, gear, school, boat);
-  const playerBody = await loadPlayerBody(scene, camera, gear, boat);
+  const [playerBody, protagonist] = await Promise.all([
+    loadPlayerBody(scene, camera, gear, boat),
+    loadProtagonist(scene, camera, collision),
+  ]);
+  underwater.shadeScene(protagonist.root);
   ilhaVelha.forest.residentSource=playerBody;
   playerBody.facesUrl=facesUrl;
   const trip=crossing(boat,player,playerBody,camera,weather);
@@ -277,8 +284,13 @@ async function start() {
 
   camera.position.set(25.875, 12.5, 30.25);
   camera.lookAt(0.1, 2.0, 4.3);
-  // The seabed streams the nearest chunk first as the camera approaches
-  // the water. Avoid constructing nine dive chunks for the opening menu.
+  // Prepare the starting coast while the existing initial loader is still
+  // active. Subsequent tiles stream incrementally during land/sea gameplay.
+  const startX=Math.floor(player.eye.x/chunkSize),startZ=Math.floor(player.eye.z/chunkSize);
+  seabed.build(startX,startZ);
+  seabed.group.visible=true;
+  habitats.model.visible=true;
+  habitats.reference.visible=true;
   await reportBoot(94, 'Compilando shaders, nuvens e iluminação…');
   await warmVisible(renderer,scene,camera,false,async fraction=>{
     await reportBoot(94+fraction*5, 'Compilando shaders, nuvens e iluminação…');
@@ -341,26 +353,15 @@ async function start() {
   });
 
   let nextFrame=0,lastMode,shadowFrame=0;
-  let diveReady=false,preparingDive=false,prepareMode;
   let backgroundWarmup;
   const preview=divePreview(renderer,scene);
-  const preparation=document.createElement('div');
-  preparation.id='dive-preparation';
-  preparation.setAttribute('role','status');
-  preparation.textContent='Preparando o primeiro mergulho…';
-  preparation.hidden=true;
-  document.body.appendChild(preparation);
   document.addEventListener('visibilitychange',()=>{
     previousTime=undefined;
     nextFrame=0;
   });
   renderer.setAnimationLoop(now => {
+    const cpuStart = mode === "tour" ? performance.now() : 0;
     if(document.hidden)return;
-    if(preparingDive && mode===prepareMode){
-      previousTime=now;
-      return;
-    }
-    if(preparingDive)preparation.hidden=true;
     const interval=1000/(mode==='menu'?(firstPlay?30:12):60);
     if(mode===lastMode && now+.5<nextFrame)return;
     nextFrame=mode!==lastMode || now-nextFrame>interval ? now+interval : nextFrame+interval;
@@ -434,6 +435,7 @@ async function start() {
       }
       anchorNoticeFor = Math.max(0, anchorNoticeFor - dt); player.seaLevel = ocean.seaLevel;
       const movement = input.movement();
+      protagonist.controls(commands, movement, player, rodActive);
       const depth = boat.aboard ? 0 : ocean.surface(player.eye.x,player.eye.z)-player.eye.y;
       dive.update(dt,depth,movement,player.pace,commands.lamp);
       if (commands.photo) {
@@ -488,6 +490,7 @@ async function start() {
         if(interaction.talk){
           reply=interaction.talk();
           replyUntil=ocean.time+5;
+          protagonist.talkUntil=ocean.time+2.4;
         }
         else if(interaction.door){
           playerBody.reachDoor(interaction.door.door,interaction.hit);
@@ -576,7 +579,11 @@ async function start() {
       if(locationName.textContent!==region)locationName.textContent=region;
     }
 
-    const activeCamera = mode === 'tour'
+    const showProtagonist = mode === 'play' && !photograph;
+    const externalView = showProtagonist && protagonist.thirdPerson;
+    protagonist.update(dt, player, showProtagonist, ocean.time, playerBody);
+    if (showProtagonist) playerBody.root.visible = false;
+    const activeCamera = externalView ? protagonist.cameraFor(dt) : mode === 'tour'
       ? autoTour.frame(now, dt)
       : (mode === 'flight' || (mode === 'menu' && pausedFromFlight))
         ? freeFlight.camera
@@ -601,7 +608,14 @@ async function start() {
         ? showcase.lamp
         : mode === 'play' && dive.submerged && dive.lamp ? dive.strength : 0;
     underwater.update(activeCamera);
-    const offshore = seabed.update(activeCamera, ocean.uniforms.immersed.value > .34, ocean.time, canvas.height);
+    const immersed=ocean.uniforms.immersed.value>.34;
+    const surfaceVisibility=!immersed && visibleWater(activeCamera,ocean.seaLevel,coast.coastFloor.value)
+      ? surfaceOceanVisibility(activeCamera.position,ocean.seaLevel,bedHeight,ilhaVelha.survey) : 0;
+    const offshore = seabed.update(activeCamera, immersed, ocean.time, canvas.height,surfaceVisibility);
+    const targetVisibility=surfaceVisibility;
+    const display=ocean.uniforms.surfaceVisibility;
+    display.value+=(targetVisibility-display.value)*Math.min(1,dt*5);
+    ocean.uniforms.surfaceCoverage.value=residentSurfaceRadius(activeCamera.position,seabed.chunks,chunkSize,seabed.group.visible);
     granite.update(activeCamera, ocean.time, false);
 
     const swimming = mode === 'play' && player.swimming && !boat.aboard;
@@ -609,21 +623,6 @@ async function start() {
     particles.update(activeCamera, swimming, dive.exhale, canvas.height);
     const visited = habitats.update(activeCamera, ocean.time, ocean.uniforms.rain.value, ocean.uniforms.daylight.value) ?? offshore;
     garden.update(activeCamera, ocean.time, swimming, canvas.height);
-    if(!diveReady && !preparingDive && ocean.uniforms.immersed.value>.42 && !photograph){
-      // Let parallel shader compilation finish before the first submerged
-      // draw. Keep the browser responsive and freeze breath and movement.
-      preparingDive=true;
-      prepareMode=mode;
-      preparation.hidden=false;
-      requestAnimationFrame(()=>warmVisible(renderer,scene,activeCamera,true)
-        .catch(error=>console.warn('Compilação antecipada indisponível',error))
-        .finally(()=>{
-          diveReady=true;
-          preparingDive=false;
-          preparation.hidden=true;
-        }));
-      return;
-    }
     if (mode === 'play' && visited && journal.discover(visited)) {
       habitatNotice = `${visited.name} · Registrado no caderno`;
       habitatUntil = ocean.time + 3;
@@ -637,6 +636,7 @@ async function start() {
     }
     lens.update(swimming, ocean.uniforms.immersed.value);
     chapel.illuminate(weather.uniforms.daylight.value);
+    if (mode === 'tour') autoTour.beginRender();
     mirror.update(renderer,activeCamera,now);
     if(ocean.uniforms.immersed.value>.34)preview.queue.length=0;
     else if(mode==='menu' || (dt>0 && dt<=.021))preview.draw(activeCamera);
@@ -663,7 +663,6 @@ async function start() {
       lighting.sun.updateMatrixWorld();
       renderer.shadowMap.needsUpdate = true;
     }
-    if (mode === 'tour') autoTour.beginRender();
     // At offshore banks even a shallow dive is beyond island visibility.
     // Keep the island in shadow refreshes and restore it for other cameras.
     const islandVisible=bonfim.model.visible;
@@ -678,9 +677,8 @@ async function start() {
     finishFrame?.();
     coastView.restore();
     bonfim.model.visible=islandVisible;
-    if(!backgroundWarmup && !diveReady){
+    if(!backgroundWarmup){
       backgroundWarmup=yieldFrame().then(async()=>{
-        if(preparingDive||diveReady)return;
         // Prime a single tile, reusing it if the first dive starts at the reef.
         // Once streaming has begun only the normal streaming queue owns tiles.
         const {x,z}=habitats.reference.position;
@@ -688,12 +686,12 @@ async function start() {
         if(!seabed.chunks.size && !seabed.center)seabed.build(cx,cz);
         const tile=seabed.chunks.get(cx+','+cz);
         const roots=[habitats.reference,tile,habitats.model,seabed.group].filter(Boolean);
-        await warmDive(renderer,scene,camera,roots,()=>preparingDive||diveReady,underwater.reefMaps,preview.queue);
-        if(!preparingDive)diveReady=true;
+        // No loading overlay or simulation pause on crossing the waterline.
+        await warmDive(renderer,scene,camera,roots,()=>false,underwater.reefMaps,preview.queue);
       })
         .catch(error=>console.warn('Preparação do mergulho em segundo plano',error));
     }
-    if (mode === 'tour') autoTour.report(now);
+    if (mode === 'tour') autoTour.report(now,cpuStart);
     if(photograph){
       const photoPlace=visited?.name??(player.swimming?'Águas da Bonfim':'Ilha da Bonfim');
       journal.photograph(canvas,Math.max(0,ocean.seaLevel-camera.position.y),photoPlace);

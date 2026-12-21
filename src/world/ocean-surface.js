@@ -3,28 +3,38 @@ import { atmosphereGLSL } from './sky.js';
 import { waveGLSL } from './waves.js';
 import { wakeGLSL, boatWakeGLSL } from './wake.js';
 import { boatWaterlineGLSL } from './boat-waterline.js';
+import { surfaceOpticsGLSL } from './surface-optics.js';
 
 export const surf = `
   float surfSet(float t) {
-    return 0.72 + 0.34 * sin(t * 0.24 + sin(t * 0.11) * 1.3);
+    return 0.80 + 0.25 * sin(t * 0.24 + sin(t * 0.11) * 1.3);
   }
   float surfAlong(vec2 pos, float t) {
     return sin(pos.x * 0.18 - pos.y * 0.14 + t * 0.16) * 0.58 + sin(pos.x * 0.37 + pos.y * 0.29 - t * 0.09) * 0.28;
   }
   // Always damp open-ocean Gerstner swell cleanly to 0 before the dry beach so no swell leaks onto sand.
+  float waveReach(vec2 p,float t){
+    return .5+.5*sin(t*.73+surfAlong(p,t)*1.6+sin(t*.28));
+  }
+  float surfPeak(vec2 p,float t,float state){
+    return mix(1.65,4.25,state)*(.58+.88*waveReach(p,t));
+  }
+  float surfEnd(vec2 p,float t,float state){
+    return mix(3.65,7.50,state)*(.68+.42*waveReach(p,t));
+  }
   float coastalBlend(float d, float state) {
     return 1.0 - smoothstep(0.45, 3.0 + 2.8 * state, d);
   }
   float swashCurve(float s) {
     float up = pow(max(0.0001, smoothstep(0.0, 0.32, s)), 0.70);
-    float down = 1.0 - pow(max(0.0001, smoothstep(0.32, 0.90, s)), 1.35);
+    float down = 1.0 - pow(max(0.0001, smoothstep(0.32, 0.97, s)), 1.35);
     return s < 0.32 ? up : down;
   }
   float breakerPhase(vec2 pos, float d, float t, float state, float tide) {
     float dEff = max(0.0, d + tide * 3.0);
     float along = surfAlong(pos, t);
-    float kShore = mix(0.56, 0.24, state);
-    float cShore = mix(0.18, 0.34, state);
+    float kShore = mix(0.285, 0.165, state);
+    float cShore = mix(0.185, 0.265, state);
     float dWarp = dEff + 0.32 * sqrt(dEff);
     return dWarp * kShore + t * cShore + along * 0.105;
   }
@@ -35,37 +45,42 @@ export const surf = `
     float dEff = max(0.0, d + tide * 3.0);
     float setPulse = surfSet(t);
     float along = surfAlong(pos, t);
-    float cShore = mix(0.18, 0.34, state);
+    float cShore = mix(0.185, 0.265, state);
+    float reach=.5+.5*sin(t*.73+along*1.6+sin(t*.28));
     float cycle = fract(breakerPhase(pos, d, t, state, tide));
 
-    // Steep front face (0.08->0.27), curved back (0.27->0.72), plus pre-wave trough draw-down (0.70->1.0).
-    float rise = smoothstep(0.08, 0.27, cycle);
-    float fall = 1.0 - smoothstep(0.27, 0.72, cycle);
-    float crestShape = pow(max(0.0001, rise * fall), 0.72);
+    // Steep front face (0.045->0.27), curved back (0.27->0.79), plus pre-wave trough draw-down (0.70->1.0).
+    float shoulder=.025+.028*reach;
+    float rise = smoothstep(shoulder, .27, cycle);
+    float fall = 1.0 - smoothstep(.27, .70+.17*reach, cycle);
+    float crestShape = pow(max(0.0001, rise * fall), 1.04);
     float trough = smoothstep(0.70, 0.90, cycle) * (1.0 - smoothstep(0.90, 1.0, cycle));
 
     // Tall breaking wave stays offshore (shoalStart >= 0.48 m) and collapses into a low bore before reaching dry sand.
     float shoalStart = mix(0.48, 1.55, state);
-    float shoalPeak = mix(1.15, 3.60, state);
-    float shoalEnd = mix(2.40, 7.60, state) + max(0.0, -tide) * 2.5;
+    float shoalPeak = mix(1.65,4.25,state)*(.58+.88*reach);
+    float shoalEnd = mix(3.65,7.50,state)*(.68+.42*reach) + max(0.0, -tide) * 2.5;
     float shoalEnv = smoothstep(shoalStart, shoalPeak, dEff) * (1.0 - smoothstep(shoalEnd * 0.56, shoalEnd, dEff));
-    float waveAmp = (0.06 + 0.26 * state + 0.34 * rough + 0.14 * gust * state) * setPulse;
-    float breakerY = waveAmp * shoalEnv * (crestShape * 1.24 - 0.36 * trough);
+    float packet = 0.91 + 0.09 * sin(dot(pos, vec2(0.48, 0.31)) + t * 0.57 + along * 2.0);
+    float waveAmp = (0.14 + 0.68 * state + 0.24 * rough + 0.14 * gust * state) * setPulse * packet;
+    // The lip loses support on the shore side. Transfer height into the roller.
+    float spill = 1.-smoothstep(.57,1.04,dEff/shoalPeak);
+    float breakerY = waveAmp * shoalEnv * (crestShape * 1.24*(1.-.76*spill) - 0.36 * trough);
 
     // Shoreward horizontal crest pitch gives the breaking lip a forward-leaning curling silhouette.
     float pitchCurve = smoothstep(0.14, 0.28, cycle) * (1.0 - smoothstep(0.28, 0.48, cycle));
-    float pitchPush = (0.04 + 0.24 * state + 0.32 * rough + 0.10 * gust * state) * setPulse * shoalEnv * pitchCurve;
+    float pitchPush = (0.025 + 0.13 * state + 0.17 * rough + 0.05 * gust * state) * setPulse * shoalEnv * pitchCurve*(1.-spill);
 
     // Low turbulent whitewater bore step marching from the break line into the shallow surf zone.
     float boreZone = smoothstep(0.18, 0.55, dEff) * (1.0 - smoothstep(shoalPeak * 0.72, shoalPeak * 1.25, dEff));
     float boreStep = smoothstep(0.18, 0.30, cycle) * (1.0 - smoothstep(0.30, 0.62, cycle));
-    float boreY = (0.015 + 0.055 * state + 0.020 * rough) * setPulse * boreZone * boreStep;
+    float boreY = (0.038 + 0.115 * state + 0.052 * rough) * setPulse * boreZone * boreStep + waveAmp*.32*spill*shoalEnv*boreStep;
 
-    // Calibrated beach swash (max ~0.09 m even in storms -> washes naturally on sand, never floods the stairs).
+    // Wave-specific run-up follows the bore across the beach.
     float s = fract(t * cShore + along * 0.105);
-    float swashReach = swashCurve(s) * setPulse * (0.014 + 0.042 * state + 0.026 * rough + 0.012 * gust * state);
-    float swashZone = 1.0 - smoothstep(0.0, 1.15 + 1.85 * state, d);
-    return vec3(breakerY + boreY + swashReach * swashZone, pitchPush, crestShape * shoalEnv * smoothstep(0.06, 0.48, state));
+    float swashReach = swashCurve(s) * (.36+1.18*reach) * setPulse * (0.071 + 0.091 * state + 0.035 * rough + 0.012 * gust * state);
+    float swashZone = 1.0 - smoothstep(0.0, (.72+.66*reach)*(1.15 + 1.85 * state), d);
+    return vec3(breakerY + boreY + swashReach * swashZone, pitchPush, crestShape * shoalEnv * smoothstep(0.015, 0.34, state));
   }
   vec3 breakerState(vec2 pos, float d, float t, float state, float gust) {
     return breakerState(pos, d, t, state, gust, 0.0);
@@ -80,6 +95,7 @@ export const surf = `
 
 export const oceanVertex = `
   ${surf}
+  uniform float surfScale;
   uniform float gust;
   uniform float time;
   uniform float rain;
@@ -103,23 +119,31 @@ export const oceanVertex = `
     vec4 p = modelMatrix * vec4(position, 1.0);
     vec2 p0 = p.xz;
     float dist = length(p0 - cameraPosition.xz);
-    float waveDetail = 1.0 - smoothstep(46.0, 160.0, dist);
+    // Coarse outer rings cannot resolve metre-scale surf. Retain the
+    // fragment shoreline there, but remove aliased displacement and slopes.
+    float projectedRange=distance(p.xyz,cameraPosition)/surfScale;
+    float surfDetail=(1.-smoothstep(12.,21.,dist))*(1.-smoothstep(16.,48.,projectedRange));
+    float waveDetail = 1.0 - smoothstep(46.0, 160.0, max(dist,projectedRange));
     float sVal = seaStrength(p0, time, seaState);
     float beach = 8.0;
     float breakIntensity = 0.0;
-    float shorePhase = 0.0;
+    // Interpolate a local phase only. A zero at the atlas edge must never
+    // interpolate against an unbounded clock (visible stripes in flight).
+    float clockPhase=time*mix(.185,.265,seaState);
+    float shorePhase = clockPhase;
     vec2 shoreward = vec2(0.0);
 
     vec2 uvShore = vec2(p0.x - coastBounds.x, coastBounds.y - p0.y) / coastBounds.zw;
     bool inCoast = min(uvShore.x, uvShore.y) > 0.0 && max(uvShore.x, uvShore.y) < 1.0;
     if (inCoast) {
       beach = texture2D(coastDistance, uvShore).r * 8.0;
-      if (beach < 6.8) {
-        float dX = texture2D(coastDistance, uvShore + vec2(0.006, 0.0)).r * 8.0 - beach;
-        float dV = texture2D(coastDistance, uvShore + vec2(0.0, 0.006)).r * 8.0 - beach;
+      if (surfDetail>0. && beach < 7.8) {
+        vec2 stepUV=.40/coastBounds.zw;
+        float dX = texture2D(coastDistance,uvShore+vec2(stepUV.x,0.)).r-texture2D(coastDistance,uvShore-vec2(stepUV.x,0.)).r;
+        float dV = texture2D(coastDistance,uvShore+vec2(0.,stepUV.y)).r-texture2D(coastDistance,uvShore-vec2(0.,stepUV.y)).r;
         vec2 grad = vec2(dX, -dV);
         float gl = length(grad);
-        if (gl > 0.0002) shoreward = -grad / gl;
+        shoreward = -grad / max(gl,.065);
       }
     }
 
@@ -131,7 +155,9 @@ export const oceanVertex = `
     vec3 gw = waveDetail > 0.001
       ? gerstnerWaves(p0, time, sVal * waveDetail, dist, shoreCalm, slope, waveCrest, breakFoam)
       : vec3(0.0);
-    p.xz += gw.xz;
+    // Suppress lateral compression in shoaling water. The breaker has
+    // its own pitch and opposing displacements can invert a grid cell.
+    p.xz += gw.xz*smoothstep(3.4,7.9,beach);
     float swell = gw.y * shoreCalm;
     slope *= shoreCalm;
 
@@ -149,18 +175,19 @@ export const oceanVertex = `
     }
     vWaveH = swell;
 
-    if (inCoast) {
+    if (inCoast && surfDetail>0. && beach<7.99) {
       shorePhase = breakerPhase(p0, beach, time, seaState, tide);
       vec3 brk = breakerState(p0, beach, time, seaState, gust, tide);
-      p.y += brk.x;
-      p.xz += shoreward * brk.y;
-      breakIntensity = brk.z;
+      p.y += brk.x*surfDetail;
+      p.xz += shoreward * (.115*tanh(brk.y/.115))*surfDetail;
+      breakIntensity = brk.z*surfDetail;
 
       if (beach < 7.6) {
         float eps = 0.16;
         float h1 = breakerLift(p0 + shoreward * eps, max(0.0, beach - eps), time, seaState, gust, tide);
-        float shoreSlope = clamp((h1 - brk.x) / eps, -1.35, 1.35);
-        slope = slope + shoreward * shoreSlope;
+        float h2 = breakerLift(p0 - shoreward * eps, beach + eps, time, seaState, gust, tide);
+        float shoreSlope = clamp((h1 - h2) / (2.0 * eps), -1.35, 1.35);
+        slope = slope + shoreward * shoreSlope*surfDetail;
       }
     }
 
@@ -169,7 +196,7 @@ export const oceanVertex = `
     vWaveCrest = mix(0.5, waveCrest, shoreCalm * waveDetail);
     vBreakFoam = breakFoam * shoreCalm * waveDetail;
     vBeachDist = beach;
-    vShorePhase = shorePhase;
+    vShorePhase = shorePhase-clockPhase;
     vWaveSlope = slope;
     vShoreDir = shoreward;
     gl_Position = projectionMatrix * viewMatrix * p;
@@ -178,6 +205,7 @@ export const oceanVertex = `
 `;
 
 export const oceanFragment = `
+  uniform float surfScale;
   ${waterline}
   varying vec3 waterClip;
   varying float vBreak;
@@ -196,6 +224,9 @@ export const oceanFragment = `
   uniform mat4 mirrorVP;
   uniform float mirrorStrength, mirrorLevel;
   uniform float diveDepth;
+  uniform float surfaceVisibility;
+  uniform float surfaceCoverage;
+  ${surfaceOpticsGLSL}
   ${waterColumn}
   uniform float immersed;
   uniform sampler2D coastDepth;
@@ -225,13 +256,25 @@ export const oceanFragment = `
     return world.y - ground;
   }
 
+  // A grazing sightline can enter just above sand and end above a much
+  // deeper shelf. Probe ahead on the same ray, using the existing maps.
+  float opticalDepthHint(vec2 q,float fallback) {
+    vec2 uv=(q+260.)/520.;
+    if(min(uv.x,uv.y)>0. && max(uv.x,uv.y)<1.)
+      return max(.0,texture2D(bathymetry,uv).r*36.+tide);
+    uv=vec2(q.x-1120.,q.y+480.)/vec2(768.,1088.);
+    if(min(uv.x,uv.y)>0. && max(uv.x,uv.y)<1.)
+      return max(.15,texture2D(islandBathymetry,uv).r*24.+tide);
+    return fallback;
+  }
+
   vec3 rainRipples(vec2 p) {
     vec2 g = p * 2.1;
     vec2 id = floor(g);
     vec2 seed = vec2(hash21(id), hash21(id + 15.28));
     vec2 local = fract(g) - vec2(0.19) - seed * 0.62;
     float age = fract(time * (1.45 + seed.y * 0.5) + seed.x * 39.0);
-    float radius = age * 0.37;
+    float radius = age * (0.18 + .09*seed.x);
     float d = length(local);
     float ring = (1.0 - smoothstep(0.012, 0.058, abs(d - radius)))
       * (1.0 - age) * smoothstep(0.02, 0.20, age) * step(0.22, seed.y);
@@ -240,58 +283,21 @@ export const oceanFragment = `
     return vec3(dir * wave, ring);
   }
 
-  // 7-octave dispersive domain-warped exp(sin - 1) analytical ocean wavelets.
-  // Eliminates repeating carpet textures in calm seas, evolves organically with physical dispersion,
-  // and attenuates sub-pixel octaves smoothly via Nyquist footprint AA so walking causes zero shimmer.
-  vec3 oceanWavelets(vec2 pos, float t, float state, float pixelScale) {
-    vec2 p = pos + waveOffset;
-    vec2 grad = vec2(0.0);
-    float heightSum = 0.0;
-    float weightSum = 0.0;
-
-    // Start aligned with prevailing wind (-0.934, 0.357), then spread organically across octaves.
-    float freq = 0.92;
-    float speed = 3.004 * (0.42 + 0.14 * state);
-    float amp = mix(0.095, 0.178, state) + 0.028 * gust;
-    float angle = 2.775;
-
-    for (int i = 0; i < 7; i++) {
-      float wavelength = 6.2831853 / freq;
-      float aa = smoothstep(pixelScale * 1.55, pixelScale * 5.8, wavelength);
-      if (aa < 0.004) break;
-
-      vec2 dir = vec2(cos(angle), sin(angle));
-      // Deep-water dispersion: shorter wavelets travel slower in phase but oscillate faster in frequency.
-      float phase = dot(p, dir) * freq - t * speed + float(i) * 1.73;
-
-      float s = sin(phase);
-      float c = cos(phase);
-      // Trochoidal sharpened crest exp(sin(x) - 1.0) in [0.135, 1.0], exact derivative w * cos(x)
-      float w = exp(s - 1.0);
-      float dw = w * c;
-
-      // Calm water keeps smooth silky primary swells; rough water amplifies choppy high octaves.
-      float octBoost = i >= 3 ? mix(0.56, 1.24, state) : 1.0;
-      float effAmp = amp * octBoost * aa;
-
-      grad += dir * (dw * effAmp * freq);
-      heightSum += (w - 0.38) * effAmp;
-      weightSum += effAmp;
-
-      // Wave-riding domain warp: smaller ripples bend naturally across larger wave crests.
-      p += dir * (-dw * (0.28 + 0.16 * state) / freq);
-
-      freq *= 1.44;
-      speed *= 1.2;
-      amp *= mix(0.67, 0.74, state);
-      // Irrational angular step biased around wind direction prevents grid alignment or tiling.
-      angle += (i == 0 ? 0.56 : (i == 1 ? -1.04 : (i == 2 ? 0.82 : (i == 3 ? -1.18 : 0.91))));
-    }
-
-    float microCrest = weightSum > 0.0001
-      ? clamp(heightSum / (weightSum * 0.52) * 0.5 + 0.5, 0.0, 1.0)
-      : 0.5;
-    return vec3(grad, microCrest);
+  // Advect independent, rotated bands of continuous noise. The large
+  // Gerstner slopes still carry the swell and the silhouette.
+  vec3 oceanWavelets(vec2 pos,float t,float state,float pixelScale){
+    vec2 p=pos+waveOffset;
+    mat2 spin=mat2(.6,.8,-.8,.6);
+    vec2 drift=vec2(-.037,.016)*t;
+    vec2 swell=texture2D(oceanAtlas,p*.042-drift).ar-.5;
+    vec2 q=p+1.15*swell;
+    vec2 mid=texture2D(oceanAtlas,spin*q*.127-drift.yx*1.6).ar-.5;
+    vec2 fine=texture2D(oceanAtlas,spin*spin*q*.34-drift*1.85+mid*.09).ar-.5;
+    vec2 grain=texture2D(oceanAtlas,spin*p*.83+drift.yx*2.3).ar-.5;
+    vec2 slope=swell*.30 + spin*mid*.23;
+    slope+=fine*.17*(1.-smoothstep(.025,.17,pixelScale));
+    slope+=spin*grain*.093*(1.-smoothstep(.008,.06,pixelScale));
+    return vec3(slope*(.48+state*.85+.12*gust),clamp(.5+swell.x+.45*mid.y,0.,1.));
   }
 
   void main() {
@@ -328,7 +334,7 @@ export const oceanFragment = `
     // Analytical dispersive ocean wavelets (zero carpet tiling, zero walking shimmer)
     vec3 wavelets = oceanWavelets(p, time, seaState, pixelScale);
     float grazingDamp = mix(0.62, 1.0, smoothstep(0.04, 0.30, absViewY));
-    slope += wavelets.xy * grazingDamp;
+    slope += wavelets.xy * grazingDamp * (1. + .22*(1.-smoothstep(28.,105.,range)));
     float microCrest = wavelets.z;
 
     vec2 windDir = vec2(-0.934, 0.357);
@@ -439,7 +445,7 @@ export const oceanFragment = `
     float shoreDistance = 8.0;
     float coast = 0.0;
     float depth = 20.0;
-    vec2 shoreDir = normalize(vShoreDir + vec2(1e-5, 0.0));
+    vec2 shoreDir = vShoreDir / max(.42,length(vShoreDir));
     if (min(shoreUV.x, shoreUV.y) > 0.0 && max(shoreUV.x, shoreUV.y) < 1.0) {
       shoreDistance = texture2D(coastDistance, shoreUV).r * 8.0;
       coast = 1.0 - smoothstep(1.6, 4.8, shoreDistance);
@@ -454,10 +460,15 @@ export const oceanFragment = `
       }
     }
 
+    float aerial=smoothstep(4.,22.,cameraPosition.y-mirrorLevel);
+    slope*=1.-.58*aerial*(1.-smoothstep(4.,9.,shoreDistance));
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
 
     vec3 above = vec3(0.0);
     float foam = 0.0;
+    float oceanAlpha = 1.0;
+    float undersideAlpha = 1.0;
+    float clearWindow = 0.0;
     if (immersed < 1.0) {
       vec3 reflectionRay = reflect(-view, normal);
       // Prevent steep foreground wave faces from sampling below the horizon
@@ -489,8 +500,11 @@ export const oceanFragment = `
       }
 
       float angle = clamp(abs(dot(normal, view)), 0.0, 0.9999);
-      // Physically accurate water Fresnel (IOR 1.333 -> F0 = 0.02)
+      // Local wave Fresnel + a stable grazing-angle reflection envelope.
+      // Individual wave normals cannot punch transparent holes in the horizon.
       float fresnel = 0.02 + 0.94 * pow(max(0.0001, 1.0 - angle), 5.0);
+      float lookY=max(0.,view.y);
+      fresnel=max(fresnel,.02+.90*(1.-smoothstep(.055,.64,lookY)));
 
       // Bathymetry + Beer-Lambert depth color model matching all reference moods:
       // Ref 04 (turquoise shallow reef) -> Ref 05 (Angra emerald-teal coast) -> Ref 01/03 (deep Atlantic sapphire)
@@ -518,6 +532,16 @@ export const oceanFragment = `
       }
       float waterDepth = min(depth, max(0.15, seaDepth));
 
+      // Use the stable eye angle and the whole estimated sightline through
+      // the sea. Probe only pixels that can actually show streamed scenery.
+      if(surfaceVisibility>.015 && surfaceCoverage>.3 && lookY>.12 && range<16. && waterDepth<9.){
+        float reach=clamp(max(.5,waterDepth)/max(.25,lookY),.7,10.);
+        float ahead=opticalDepthHint(p-view.xz*reach,waterDepth);
+        // Ignore a shallower land sample; it must not reopen a deep ray.
+        float estimatedDepth=max(waterDepth,mix(waterDepth,ahead,(1.-lookY)*.72));
+        clearWindow=coastClearWindow(estimatedDepth,lookY,range,surfaceCoverage,surfaceVisibility,opticalDensity,rain,seaState);
+      }
+
       // Beer-Lambert wavelength attenuation (red dies quickly, green lasts mid-depth, blue deepest)
       vec3 transmit = exp(-waterDepth * vec3(0.36, 0.095, 0.062) / tideClarity);
       float shallowTurquoise = 1.0 - smoothstep(0.25, 5.8 * tideClarity, waterDepth);
@@ -528,7 +552,7 @@ export const oceanFragment = `
 
       vec3 deepAtlantic = mix(vec3(0.004, 0.044, 0.125), vec3(0.010, 0.102, 0.195), currentField * 0.65 + 0.18);
       vec3 coastalEmerald = mix(vec3(0.010, 0.23, 0.27), vec3(0.024, 0.37, 0.35), currentField * 0.60 + 0.22);
-      vec3 reefTurquoise = mix(vec3(0.036, 0.56, 0.55), vec3(0.115, 0.75, 0.66), clamp(transmit.g * 0.72 + 0.20, 0.0, 1.0));
+      vec3 reefTurquoise = mix(vec3(0.025, 0.34, 0.32), vec3(0.080, 0.52, 0.46), clamp(transmit.g * 0.72 + 0.20, 0.0, 1.0));
 
       vec3 waterBodyCol = mix(deepAtlantic, coastalEmerald, clamp(midCoastal * 0.85 + currentField * 0.18 * (1.0 - rain * 0.6), 0.0, 1.0));
       // Stormy / rough seas deepen into Atlantic steel-blue (Ref 01); twilight into rich navy-indigo (Ref 02)
@@ -565,15 +589,19 @@ export const oceanFragment = `
       // Real-time 60fps SeaMirror reflections (islands, chapel, pier, trees, boat)
       if (mirrorStrength > 0.0 && range < 130.0) {
         vec4 clip = mirrorVP * vec4(p.x, mirrorLevel, p.y, 1.0);
-        vec2 coords = 0.5 + 0.5 * clip.xy / max(0.001, clip.w) + normal.xz * vec2(0.055, 0.135);
+        vec2 coords = 0.5 + 0.5 * clip.xy / max(0.001, clip.w) + normal.xz * vec2(0.055, 0.135)*(1.-.88*aerial);
         vec2 edge = min(coords, 1.0 - coords);
-        float fade = smoothstep(0.0, 0.05, min(edge.x, edge.y)) * mirrorStrength * (1.0 - smoothstep(90.0, 130.0, range));
+        float fade = smoothstep(0.0, 0.05, min(edge.x, edge.y)) * mirrorStrength * (1.-.85*aerial) * (1.0 - smoothstep(90.0, 130.0, range));
         vec4 image = texture2D(mirrorMap, coords);
         reflection = reflection * (1.0 - image.a * fade) + image.rgb * fade;
         fresnel += 0.15 * fade * image.a * (1.0 - fresnel);
       }
 
-      above = mix(pigment, reflection, fresnel);
+      // Normal alpha blending already accounts for the transmitted fraction.
+      // Normalise the reflected energy by opacity rather than attenuating it
+      // twice: a clear near-vertical view still has a visible water surface.
+      oceanAlpha=1.-clearWindow*(1.-fresnel)*.94;
+      above = mix(pigment, reflection, clamp(fresnel/max(.001,oceanAlpha),0.,1.));
       if (islandEmerald > 0.001 && range > 75.0) {
         float farVis = smoothstep(75.0, 220.0, range);
         vec3 emeraldCol = mix(deepAtlantic * 1.15, vec3(0.014, 0.42, 0.44), islandEmerald);
@@ -625,75 +653,105 @@ export const oceanFragment = `
 
       // 1. Coastal surf, crashing lip, rolling whitewater bore & swash foam:
       // 100% locked to undisplaced vBeachDist & continuous vShorePhase from oceanVertex!
-      float maxBreakDist = mix(2.40, 7.60, seaState) + max(0.0, -tide) * 2.5;
-      if (vBeachDist < maxBreakDist + 0.9 && range < 105.0) {
+      float maxBreakDist = surfEnd(p,time,seaState) + max(0.0, -tide) * 2.5;
+      if (shoreDistance < 7.99 && range < 135.0) {
         float setPulse = surfSet(time);
         float along = surfAlong(p, time);
-        float dEff = max(0.0, vBeachDist + tide * 3.0);
-        float cShore = mix(0.18, 0.34, seaState);
+        float screenRange=range/surfScale;
+        float farSurf=max(smoothstep(8.,16.,length(p-cameraPosition.xz)),smoothstep(12.,36.,screenRange));
+        float surfD=mix(vBeachDist,shoreDistance,farSurf);
+        float dEff = max(0.0, surfD + tide * 3.0);
+        float cShore = mix(0.185, 0.265, seaState);
         // Exact continuous phase interpolated from vertex shader -> 100% locked to 3D breaking wave crest!
-        float cycle = fract(vShorePhase);
+        float phase=mix(vShorePhase+time*cShore,breakerPhase(p,shoreDistance,time,seaState,tide),farSurf);
+        float cycle=fract(phase+.086*(atlasA.a-.5)+.038*(atlasB.r-.5));
 
         float peelMod = 0.5 + 0.5 * sin(p.x * 0.25 - p.y * 0.21 + time * 0.22);
         float breakCenter = 0.28 + 0.045 * (peelMod - 0.5);
 
         float shoalStart = mix(0.48, 1.55, seaState);
-        float shoalPeak = mix(1.15, 3.60, seaState);
+        float shoalPeak = surfPeak(p,time,seaState);
         float breakZone = smoothstep(shoalStart * 0.72, shoalPeak * 0.92, dEff)
           * (1.0 - smoothstep(maxBreakDist * 0.50, maxBreakDist * 0.96, dEff));
 
         // A. Thick, boiling crashing lip right along the peeling wave crest
         float lipWindow = smoothstep(breakCenter - 0.07, breakCenter + 0.015, cycle)
-          * (1.0 - smoothstep(breakCenter + 0.035, breakCenter + 0.28, cycle));
-        float lipEnv = max(breakZone * lipWindow, vBreak * smoothstep(0.16, 0.30, cycle) * (1.0 - smoothstep(0.40, 0.66, cycle)));
+          * (1.0 - smoothstep(breakCenter + 0.035, breakCenter + 0.17, cycle));
+        float lipEnv = max(breakZone * lipWindow, vBreak * smoothstep(0.16, 0.30, cycle) * (1.0 - smoothstep(0.32, 0.49, cycle)));
 
         // B. Rolling whitewater bore marching from the break line all the way across the surf zone to the beach!
         float surfZone = smoothstep(0.12, 0.52, dEff) * (1.0 - smoothstep(shoalPeak * 0.85, shoalPeak * 1.48, dEff));
         float rollerFront = smoothstep(0.16, 0.28, cycle) * (1.0 - smoothstep(0.32, 0.54, cycle));
-        float rollerWake = smoothstep(0.28, 0.44, cycle) * (1.0 - smoothstep(0.56, 0.86, cycle));
+        float decay=.70+.27*atlasA.r;
+        float rollerWake = smoothstep(.28,.44,cycle)*(1.-smoothstep(.46,decay,cycle));
 
         // C. Calibrated beach swash advance & receding lace on the wet sand edge
         float s = fract(time * cShore + along * 0.105);
-        float advancing = 1.0 - smoothstep(0.22, 0.42, s);
-        float receding = smoothstep(0.26, 0.46, s) * (1.0 - smoothstep(0.72, 0.95, s));
+        float advancing = smoothstep(.0,.09,s)*(1.0 - smoothstep(0.22, 0.42, s));
+        float receding = smoothstep(.31,.46,s)*(1.-smoothstep(.78,.99,s));
+        float reach = waveReach(p,time);
+        float sheet = swashCurve(s)*(.36+1.18*reach);
+        float retreat = smoothstep(.32,.96,s);
 
         float meniscus = (1.0 - smoothstep(0.002, 0.026, depth)) * smoothstep(0.0, 0.004, depth);
-        float swashRim = (1.0 - smoothstep(0.008, 0.075 + 0.055 * seaState, depth)) * smoothstep(0.0, 0.008, depth);
-        float swashSheet = (1.0 - smoothstep(0.020, 0.20 + 0.14 * seaState, depth)) * smoothstep(0.003, 0.015, depth);
+        float swashRim = (1.0 - smoothstep(0.008, (.045+.065*seaState)*(.48+.75*sheet), depth)) * smoothstep(0.0, 0.008, depth);
+        float swashSheet = (1.0 - smoothstep(0.020, (.16+.14*seaState)*(.46+.85*sheet), depth)) * smoothstep(0.003, 0.015, depth);
 
         // Advect foam textures shoreward with the crashing wave and seaward on backwash
-        vec2 shoreFlow = shoreDir * (cycle * 0.32 - time * cShore * 0.45);
-        vec2 swashAdvect = shoreDir * (receding * 0.26 - advancing * 0.22);
+        vec2 shoreFlow = -shoreDir * (.68*swashCurve(cycle)+.35*swashCurve(s));
+        vec2 swashAdvect = shoreDir * (sheet*.60-retreat*.85);
         vec4 sTex1 = texture2D(oceanAtlas, p * 0.28 + shoreFlow * 0.45 + vec2(0.006, -0.005) * time);
-        vec4 sTex2 = texture2D(oceanAtlas, mat2(0.74, 0.67, -0.67, 0.74) * p * 0.68 - swashAdvect * 0.14);
-        vec4 sTex3 = texture2D(oceanAtlas, p * 0.42 + swashAdvect * 0.16 + vec2(-0.005, 0.007) * time);
+        float fine=1.-smoothstep(11.,29.,screenRange);
+        float medium=1.-smoothstep(29.,60.,screenRange);
+        vec4 sTex2=sTex1, sTex3=sTex1;
+        if(medium>0.) sTex2=mix(sTex1,texture2D(oceanAtlas, mat2(0.74, 0.67, -0.67, 0.74) * p * 0.68 - swashAdvect * 0.14),medium);
+        if(fine>0.) sTex3=mix(sTex1,texture2D(oceanAtlas, p * 0.42 + swashAdvect * 0.16 + vec2(-0.005, 0.007) * time),fine);
 
         // Thick frothy aerated whitewater for crashing lip & rolling bore front
         float boilNoise = sTex1.r * 0.54 + sTex2.r * 0.26 + sTex2.b * 0.28;
-        float thickCrestFoam = smoothstep(0.18, 0.56, boilNoise + lipEnv * 0.42);
-        float rollerFoamTex = smoothstep(0.24, 0.62, boilNoise + rollerFront * 0.30);
+        float thickCrestFoam = smoothstep(0.25, 0.76, boilNoise + lipEnv * 0.23);
+        float rollerFoamTex = smoothstep(0.26, 0.74, boilNoise + rollerFront * 0.17);
         // Reticulated Voronoi web trailing behind the whitewater roller & on receding swash
-        float trailingLace = smoothstep(0.18, 0.58, sTex1.g * 0.58 + sTex2.g * 0.42 + sTex2.b * 0.14);
+        float trailingLace = smoothstep(0.24, 0.69, sTex1.g * 0.24 + sTex2.r * 0.34 + sTex2.b * 0.21 + sTex3.a * 0.21);
         float swashLace = smoothstep(0.20, 0.62, sTex3.g * 0.60 + sTex2.g * 0.40 - receding * 0.05);
         float meniscusLace = smoothstep(0.24, 0.62, sTex2.b * 0.52 + sTex3.g * 0.48);
 
+        float runUp=sheet;
+        swashRim*=.12+.88*runUp;
+        swashSheet*=runUp;
+        meniscus*=.18+.82*runUp;
         float surfEnergy = (0.52 + 0.58 * smoothstep(0.05, 0.72, seaState) + 0.16 * gust * seaState) * setPulse;
         // Crashing lip is bold and bright right on the breaking crest
-        float lipAmt = lipEnv * thickCrestFoam * (1.05 + 0.55 * smoothstep(0.15, 0.85, seaState));
-        // Rolling whitewater bore bridges the gap from breaking wave to beach with churning foam + webbed wake
-        float boreAmt = surfZone * (rollerFront * rollerFoamTex * 0.96 + rollerWake * trailingLace * 0.68)
-          * smoothstep(0.08, 0.62, seaState + 0.12);
-        // Clean advancing frothy rim + delicate receding Voronoi web on the beach edge
-        float swashAmt = swashRim * (0.45 + 0.55 * advancing) * thickCrestFoam * 0.92
-          + swashSheet * receding * swashLace * 0.88
-          + meniscus * meniscusLace * 0.86;
+        float patches = smoothstep(.22,.78,.55*sTex3.a+.45*atlasA.r);
+        float relative=dEff/shoalPeak;
+        float collapse=smoothstep(.48,.84,relative)*(1.-smoothstep(.94,1.23,relative));
+        float burst=smoothstep(.13,.26,cycle)*(1.-smoothstep(.35,.57,cycle));
+        // Dense cores split into cellular strands as the roller loses height.
+        float web=smoothstep(.32,.73,sTex1.g*.58+sTex2.g*.42);
+        float holes=smoothstep(.27,.67,sTex3.a*.54+atlasA.r*.46);
+        float froth=mix(web,thickCrestFoam,.32+.54*holes);
+        float lipAmt=collapse*burst*(.39+1.02*froth)*(.60+.71*patches);
+        // The advancing front continues after the lip drops, then opens into lace.
+        float broken=1.-smoothstep(.72,1.02,relative);
+        float wash=smoothstep(.095,.25,cycle)*(1.-smoothstep(.32,.55,cycle));
+        float boreAmt=broken*smoothstep(.0,.32,dEff)*
+          (wash*(.26+.82*rollerFoamTex+.27*web)+rollerWake*trailingLace*(.12+.65*web));
+        float swashAmt=swashRim*(.23+.82*advancing)*(.30+.56*froth+.38*web)
+          +swashSheet*(advancing*.72+receding*.46)*swashLace*(.22+.78*web)
+          +meniscus*meniscusLace*.43;
+        // The foam left by the collapse stretches seaward into a porous sheet.
+        float backwashZone=(1.-smoothstep(.16,.32+.34*retreat,depth))
+          * (1.-smoothstep(.65+retreat*.9,1.25+retreat*1.55,surfD));
+        float residual=smoothstep(.26,.72,sTex3.g*.52+sTex1.g*.28+sTex2.b*.20);
+        swashAmt+=receding*backwashZone*residual*(.26+.34*reach)*(.47+.53*holes);
+        surfEnergy*=1.-smoothstep(75.,135.,range);
 
         // Aerate shallow surf water slightly milky-turquoise beneath the rolling whitewater bore
         float boreAeration = clamp((lipEnv * 0.45 + surfZone * (rollerFront * 0.55 + rollerWake * 0.35)) * surfEnergy, 0.0, 0.65);
         above = mix(above, vec3(0.14, 0.54, 0.52) * (0.34 + 0.66 * daylight) * (1.0 - rain * 0.25), boreAeration * 0.42);
 
         foamThickness = clamp((lipAmt * 1.15 + surfZone * rollerFront * 0.85) * surfEnergy, 0.0, 1.0);
-        foam = surfEnergy * (lipAmt + boreAmt + swashAmt * 0.86) + meniscus * (0.16 + 0.42 * meniscusLace);
+        foam = surfEnergy * (lipAmt + boreAmt + swashAmt * 1.28) + meniscus * (0.16 + 0.42 * meniscusLace)*(1.-smoothstep(75.,135.,range));
       }
 
       // 2. Open-ocean whitecaps & trailing webbed foam lace (Ref 01 & Ref 06):
@@ -737,12 +795,12 @@ export const oceanFragment = `
         foam += bow * (1.0 - smoothstep(0.0, 0.47, abs(rim))) * (0.36 + atlasA.r * 0.8) * (0.65 * motor + roughSea * smoothstep(0.0, 0.24, hullPoint.y));
         foam += chine * motor * (0.32 + 0.68 * atlasB.g) * 0.65;
       }
-      if (rain > 0.07 && range < 20.0) foam += rainImpact.z * rain * 0.24 * (1.0 - smoothstep(8.0, 20.0, range));
+      if (rain > 0.07 && range < 20.0) foam += rainImpact.z * rain * 0.095 * (1.0 - smoothstep(8.0, 20.0, range));
       // Subtle static/low-cost coastal surf ring around Ilha Velha when seen from afar
       if (inIslandShelf && range > 65.0 && islandShoreDist < 14.0) {
         float ringBand = (1.0 - smoothstep(1.6, 8.2 + 2.4 * seaState, islandShoreDist));
         float ringBreak = 0.50 + 0.50 * smoothstep(0.20, 0.64, atlasA.g * 0.60 + atlasB.b * 0.40);
-        foam += ringBand * ringBreak * (0.44 + 0.36 * seaState) * smoothstep(65.0, 150.0, range);
+        foam += ringBand * ringBreak * (.22+.24*seaState) * smoothstep(.1,.95,sin(islandShoreDist*1.17+time*1.5+surfAlong(p,time))) * smoothstep(65.0, 150.0, range);
       }
 
       // Shaded volumetric foam lighting (crisp white in sun, clear moonlit silver-white at night)
@@ -751,7 +809,7 @@ export const oceanFragment = `
       vec3 litFoam = mix(vec3(0.46, 0.57, 0.66), vec3(0.96, 0.99, 1.0), daylight);
       litFoam = mix(litFoam, vec3(0.98, 0.78, 0.64), twilight * 0.36 * (1.0 - rain * 0.8));
       vec3 foamColor = mix(shadowFoam, litFoam, mix(1.0, foamLight, foamThickness * 0.80));
-      above = mix(above, foamColor * (1.0 - rain * 0.16), clamp(foam, 0.0, 0.97));
+      above = mix(above, foamColor * (.86 + .20*atlasB.b - rain * .12), clamp(foam, 0.0, 0.97));
 
       vec2 heading = ray.xz / max(0.001, length(ray.xz));
       vec3 horizon = skyGradient(vec3(heading.x, 0.0, heading.y));
@@ -774,6 +832,10 @@ export const oceanFragment = `
       vec3 underside = normalize(normal + vec3(facet.x, 0.0, facet.y));
 
       float windowEdge = smoothstep(0.659, 0.694, dot(dir, underside));
+      // Shallow swimmers can also see the real pier/hull through the
+      // overhead Snell window. The reflective outer cone remains opaque.
+      undersideAlpha = 1.0 - .48 * windowEdge * (1.0-smoothstep(1.0,4.0,diveDepth))
+        * (1.0-smoothstep(7.0,18.0,range)) * (1.0-.45*rain);
       vec3 skyRay = refract(dir, -underside, 1.333);
       vec3 refracted = -refract(-sun, underside, 0.751);
       float alignment = max(0.0, dot(refracted, dir));
@@ -793,22 +855,31 @@ export const oceanFragment = `
       below += shallowRays(dir, axis, diveDepth, range, time, sunEnergy, bands);
     }
 
-    float alpha = 1.0;
-    if (shoreDistance < 3.2 && immersed < 0.5) {
+    float alpha = oceanAlpha;
+    if (shoreDistance < 3.2) {
       float edgeFeather = smoothstep(0.0, 0.014, depth);
       float waterBody = 1.0 - exp(-depth * (5.8 + 1.6 * seaState + 1.5 * rain));
       float opaqueMask = max(smoothstep(0.18, 0.42, depth), smoothstep(1.6, 2.9, shoreDistance));
       float clearAlpha = mix(waterBody, 1.0, opaqueMask);
-      alpha *= max(clearAlpha, clamp(foam * 1.25, 0.0, 0.99)) * edgeFeather;
+      // A thin beach film can feather close to the eye, never cut a hole in
+      // an otherwise opaque distant/grazing-water fragment.
+      float filmView=surfaceVisibility*smoothstep(.25,.66,view.y)*(1.-smoothstep(5.,10.,range))
+        *smoothstep(1.5,5.,surfaceCoverage)*smoothstep(.08,.45,clearWindow);
+      alpha = mix(alpha,min(alpha,clearAlpha)*edgeFeather,filmView);
     }
+    alpha = max(alpha, clamp(foam * 1.25, 0.0, 0.99));
+    float wet = wetPixel(waterClip, immersed, time);
+    alpha = mix(alpha, undersideAlpha, wet);
     if (practiceLure.y > -9999.0 && immersed < 0.1 && range < 32.0) {
       float along = dot(practiceLure - world, -view);
       float depthToLure = max(0.0, world.y - practiceLure.y);
       float radius = length(practiceLure - (world - view * along));
       float reveal = (1.0 - smoothstep(0.095, 0.33, radius)) * (1.0 - smoothstep(0.13, 1.12, depthToLure));
-      alpha -= 0.61 * reveal * smoothstep(-0.075, 0.02, along);
+      float localReveal=surfaceVisibility*smoothstep(.22,.55,view.y)*(1.-smoothstep(7.,13.,range))
+        *smoothstep(3.,8.,surfaceCoverage);
+      alpha -= 0.45 * reveal * smoothstep(-0.075, 0.02, along)*localReveal;
     }
-    gl_FragColor = vec4(mix(above, below, wetPixel(waterClip, immersed, time)), alpha);
+    gl_FragColor = vec4(mix(above, below, wet), clamp(alpha, 0.0, 1.0));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

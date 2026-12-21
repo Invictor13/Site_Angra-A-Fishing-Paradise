@@ -30,6 +30,8 @@ export async function loadBonfim(scene, anisotropy = 1) {
   const mixer = new AnimationMixer(model);
   for (const clip of gltf.animations) mixer.clipAction(clip).play();
 
+  retireOldSeabed(model);
+
   model.traverse(object => {
     if (!object.isMesh) return;
     if (object.parent?.name.startsWith('Veg_Gramado') || object.name.startsWith('Veg_Gramado')) {
@@ -49,6 +51,18 @@ export async function loadBonfim(scene, anisotropy = 1) {
   sculptShore(model);
   assembleGreenDoor(model);
   return { model, markers, collision: new IslandCollision(model), mixer };
+}
+
+// Remove the original decorative reef before constructing the collision tree.
+// The beach mesh and the actual shoreline still define the bathymetry.
+export function retireOldSeabed(model) {
+  const obsolete=[];
+  model.traverse(object=>{
+    if((object.name.startsWith('Recife')&&object.name.includes('afloramentos')) ||
+      object.name.startsWith('Veg_Algas_e_capim_marinho'))obsolete.push(object);
+  });
+  for(const object of obsolete)object.removeFromParent();
+  return obsolete.length;
 }
 
 function assembleGreenDoor(model) {

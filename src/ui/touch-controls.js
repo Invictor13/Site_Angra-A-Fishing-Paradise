@@ -171,7 +171,7 @@ export class TouchControls {
     bindHold(this.diveBtn, 'KeyC', () => true);
     bindHold(
       this.fishPrimaryBtn,
-      () => (this.fishMode === 'cast' ? 'KeyF' : 'Primary'),
+      () => (this.fishMode === 'cast' ? 'KeyT' : 'Primary'),
       () => this.fishMode === 'reel',
     );
   }

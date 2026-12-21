@@ -13,7 +13,7 @@ export class ReefRelief {
 
   prepare(templates) {
     for(const [name,model] of templates) {
-      if(!name.endsWith('_LOD')||name.startsWith('Alga_'))continue;
+      if(!name.endsWith('_LOD')||name.startsWith('Alga_')||model.userData.decorative)continue;
       const geometry=model.geometry;
       this.trees.set(geometry,new CollisionTree().fromGraphNode(new Mesh(geometry,model.material)));
     }
@@ -25,12 +25,12 @@ export class ReefRelief {
     matrix.elements[12]+=group.position.x;
     matrix.elements[13]+=group.position.y;
     matrix.elements[14]+=group.position.z;
-    const scale=transform.scale.x;
+    const scale=transform.scale.y;
     const rock={
       coral:model.name.startsWith('Coral_'),
       x:matrix.elements[12], z:matrix.elements[14],
       root:transform.position.y, height:geometry.boundingBox.max.y*scale,
-      reach:geometry.boundingSphere.radius*scale,
+      reach:geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis(),
       sphere:geometry.boundingSphere.clone().applyMatrix4(matrix),
       inverse:matrix.clone().invert(), matrix, tree:this.trees.get(geometry),
     };

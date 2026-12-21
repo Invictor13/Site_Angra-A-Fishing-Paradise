@@ -1008,14 +1008,8 @@ export function buildVillage(forest,photos){
     const topV=x===406?114.5:x===438?135:x===478?134.5:136;
     path([[x,z],[x,topV]],2.3,false);
   }
-  // Trilha do Rio: shaded jungle footpath from Rua das Canoas (382,105) to the Ponte Rústica & Cachoeiras (165,199).
-  path([[382,105],[368,110],[352,116],[334,124],[312,135],[288,149],[262,165],[236,178],[212,188],[192,190]],1.55,false,'trail');
-  path([[192,190],[182,196],[172,199],[165,199]],1.55,true,'trail');
-  // Trilha Leste: stepped climb out of Porto das Canoas (536,136) over the coastal ridge to the eastern beach cove (686,200).
-  path([[536,136],[547,143],[558,150]],1.55,true,'trail');
-  path([[558,150],[574,160],[594,171],[616,184],[634,193]],1.55,false,'trail');
-  path([[634,193],[656,198]],1.55,true,'trail');
-  path([[656,198],[676,199],[686,200]],1.55,false,'trail');
+  // Forest trails (oeste & leste) are now rendered exclusively by ilha-velha-trilhas.js
+  // so no legacy light-brown dirt ribbon, beach strip, or floating stepped stairs appear.
   buildCobbleFlagstones();
   buildDirtTrails();
 

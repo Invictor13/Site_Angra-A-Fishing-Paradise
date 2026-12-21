@@ -6,25 +6,14 @@ import {granite} from './ilha-velha-rio.js';
 import {riverRows} from './ilha-velha-aguas.js';
 import {villageReserve,villageGardens,streetVAtCoord,onVillageFootprint} from './ilha-velha-vila.js';
 import {carregarEspecie,obterEspecieCarregada,obterGeometriaPorLod} from './natureza/carregador.js';
+import {FOREST_TRAILS,distToForestTrail} from './ilha-velha-trilhas.js';
+import barkUrl from '../../modelos/Ambientes/ilha-velha/mata/casca-musgo.jpg';
 
 const river=[[315,425],[323,385],[307,346],[331,309],[302,273],[274,259],[246,220],
   [198,205],[154,206],[114,189],[92,185]];
-const forestTrails=[
-  [[382,105],[368,110],[352,116],[334,124],[312,135],[288,149],[262,165],[236,178],[212,188],[192,190],[182,196],[172,199],[165,199]],
-  [[165,215],[174,216],[186,221.5],[199,223],[212,221],[218,220],[218,227]],
-  [[536,136],[547,143],[558,150],[574,160],[594,171],[616,184],[634,193],[656,198],[676,199],[686,200]]
-];
-function onTrail(u,v){
-  if(Math.abs(u-218)<4.2 && Math.abs(v-226.4)<4.2)return true;
-  if(Math.abs(u-165)<3.0 && v>197 && v<217)return true;
-  for(const pts of forestTrails){
-    for(let i=1;i<pts.length;i++){
-      const [x,z]=pts[i-1],dx=pts[i][0]-x,dz=pts[i][1]-z,d2=dx*dx+dz*dz;
-      const t=Math.max(0,Math.min(1,((u-x)*dx+(v-z)*dz)/d2));
-      if((u-x-t*dx)**2+(v-z-t*dz)**2<9.0)return true;
-    }
-  }
-  return false;
+export const forestTrails=FOREST_TRAILS.map(t=>t.pts);
+function onTrail(u,v,pad=3.2){
+  return distToForestTrail(u,v)<pad;
 }
 function riverBank(u,v){
   if(u>=173 && u<=227 && v>175 && v<237){
@@ -266,6 +255,8 @@ export class IslandForest{
     this.gardens=villageGardens();
     this.leaves=new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
     this.depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking,side:DoubleSide});
+    this.barkUniform={value:null};
+    this.hasBarkUniform={value:0};
     // Negative UVs mark solid bark and the shaded interior of the canopy.
     const mask=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
@@ -277,7 +268,34 @@ export class IslandForest{
     };
     this.depth.onBeforeCompile=mask;
     this.leaves.onBeforeCompile=shader=>{
-      mask(shader);
+      shader.uniforms.uBarkMap=this.barkUniform;
+      shader.uniforms.uHasBark=this.hasBarkUniform;
+      shader.vertexShader='varying vec3 vBarkW; varying vec3 vBarkN;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vBarkW=(modelMatrix*instanceMatrix*vec4(transformed,1.0)).xyz;
+          vBarkN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
+        #else
+          vBarkW=(modelMatrix*vec4(transformed,1.0)).xyz;
+          vBarkN=normalize(mat3(modelMatrix)*objectNormal);
+        #endif
+      `);
+      shader.fragmentShader='uniform sampler2D uBarkMap; uniform float uHasBark; varying vec3 vBarkW; varying vec3 vBarkN;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        #ifdef USE_MAP
+          if(vMapUv.x>=0.){
+            vec4 texelLeaf=texture2D(map,vMapUv);
+            diffuseColor*=texelLeaf;
+          }else if(uHasBark>0.5){
+            // Photorealistic seamless wet mossy bark (triplanar world-space — kills flat brown trunk bands!)
+            vec3 bw=abs(vBarkN);
+            bw/=max(0.001,bw.x+bw.y+bw.z);
+            vec3 bCol=texture2D(uBarkMap,vBarkW.zy*0.48).rgb*bw.x
+                     +texture2D(uBarkMap,vBarkW.xz*0.48).rgb*bw.y
+                     +texture2D(uBarkMap,vBarkW.xy*0.48).rgb*bw.z;
+            diffuseColor.rgb=bCol*1.12;
+          }
+        #endif
+      `);
       this.material.onBeforeCompile(shader);
     };
     this.material=new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
@@ -308,6 +326,16 @@ export class IslandForest{
         }
       });
     }
+    if(!this.barkTex && typeof document!=='undefined'){
+      this.barkTex=new TextureLoader().load(barkUrl,texture=>{
+        if(texture!==this.barkTex)return;
+        texture.colorSpace=SRGBColorSpace;
+        texture.wrapS=texture.wrapT=1000; // RepeatWrapping
+        texture.anisotropy=8;
+        this.barkUniform.value=texture;
+        this.hasBarkUniform.value=1;
+      });
+    }
     const plants=[];
     tile.stones=[];
     const F=this.forward;
@@ -326,7 +354,7 @@ export class IslandForest{
       if(!(h>.08))continue;
       const dx=x-this.origin.x,dz=z-this.origin.z;
       const u=429-F.z*dx+F.x*dz,v=46+F.x*dx+F.z*dz;
-      if(riverBank(u,v) || onTrail(u,v))continue;
+      if(riverBank(u,v) || onTrail(u,v,3.6))continue;
       const slope=Math.hypot(this.survey(x+2,z)-this.survey(x-2,z),
         this.survey(x,z+2)-this.survey(x,z-2))*.25;
       const sand=this.survey(x,z,null,true);
@@ -379,6 +407,8 @@ export class IslandForest{
         for(let k=0;k<5;k++){
           const angle=rnd(21+k)*6.283,spread=k*.38;
           const sx=x+spread*cos(angle),sz=z+spread*sin(angle);
+          const sdx=sx-this.origin.x,sdz=sz-this.origin.z;
+          if(onTrail(429-F.z*sdx+F.x*sdz,46+F.x*sdx+F.z*sdz,2.4))continue;
           const y=bedHeight(sx,sz);
           if(y<.05 || this.survey(sx,sz,null,true)>.95)continue;
           const scale=(.17+.45*rnd(26+k))*(1-.62*sand)/(1+.47*k);
@@ -392,6 +422,8 @@ export class IslandForest{
         for(let k=0;k<4;k++){
           const angle=rnd(41+k)*6.283;
           const sx=x+k*.53*cos(angle),sz=z+k*.53*sin(angle);
+          const sdx=sx-this.origin.x,sdz=sz-this.origin.z;
+          if(onTrail(429-F.z*sdx+F.x*sdz,46+F.x*sdx+F.z*sdz,3.1))continue;
           const y=bedHeight(sx,sz);
           if(y<1.25 || (y<2.4 && this.survey(sx,sz,null,true)>.8))continue;
           const scale=(.22+.42*rnd(45+k))*Math.min(1,y*.37);
@@ -412,8 +444,12 @@ export class IslandForest{
       plants.push({x,z,y:this.sea+h-.13,kind,scale,angle:rnd(6)*6.283,
         tint:new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8))});
       if(kind==='tree' && rnd(9)<.72){
-        plants.push({x:x+.9,z:z+.75,y:this.sea+this.survey(x+.9,z+.75)-.2,kind:'scrub',scale:scale*1.34,
-          angle:rnd(10)*6.283,tint:plants[plants.length-1].tint});
+        const cx=x+.9,cz=z+.75;
+        const cdx=cx-this.origin.x,cdz=cz-this.origin.z;
+        if(!onTrail(429-F.z*cdx+F.x*cdz,46+F.x*cdx+F.z*cdz,3.2)){
+          plants.push({x:cx,z:cz,y:this.sea+this.survey(cx,cz)-.2,kind:'scrub',scale:scale*1.34,
+            angle:rnd(10)*6.283,tint:plants[plants.length-1].tint});
+        }
       }
     }
     tile.plants=plants;
@@ -421,7 +457,7 @@ export class IslandForest{
 
   update(tiles,eye,visible){
     for(const g of this.groups.values())for(const m of (g.meshes??[g.mesh]))if(m)m.visible=visible;
-    if(!visible || (this.last && this.last.distanceToSquared(eye)<64))return;
+    if(!visible || (this.last && this.last.distanceToSquared(eye)<16))return;
     this.last=eye.clone();
     for(const group of this.groups.values())group.list.length=0;
     for(const tile of tiles){
@@ -445,11 +481,11 @@ export class IslandForest{
       for(const plant of tile.plants){
         const {x,y,z,kind}=plant;
         const d=(x-eye.x)**2+(z-eye.z)**2+(y-eye.y)**2;
-        if(kind==='scrub' && d>70**2 || kind==='banana' && d>92**2 || kind==='palm' && d>360**2)continue;
-        if((kind==='grass' || kind==='restinga') && d>58**2)continue;
+        if(kind==='scrub' && d>125**2 || kind==='banana' && d>145**2 || kind==='palm' && d>380**2)continue;
+        if((kind==='grass' || kind==='restinga') && d>88**2)continue;
     if(kind==='grass')continue;
-        if(kind==='tree' && d>340**2 && plant.scale<.85)continue;
-        const lod=(kind==='grass' || kind==='restinga')?(d<24**2?0:1):(d<(kind==='palm'?38:21)**2?0:kind==='tree' && d>68**2?2:1);
+        if(kind==='tree' && d>380**2 && plant.scale<.85)continue;
+        const lod=(kind==='grass' || kind==='restinga')?(d<45**2?0:1):(d<(kind==='palm'?85:kind==='tree'?65:52)**2?0:kind==='tree' && d>150**2?2:1);
         const key=kind+lod;
         const existing=this.groups.get(key);
         const skipGlb = kind === 'restinga';
@@ -491,10 +527,12 @@ export class IslandForest{
         const p=list[i];
         obj.position.set(p.x,p.y,p.z);
         obj.rotation.y=p.angle;
-        // Alternate tall, narrow crowns with lower spreading trees.
+        // Alternate tall, narrow crowns with lower spreading trees, raised to match the new canopy height.
         const aspect=p.kind==='tree'?1+.23*Math.sin(p.angle*3):1;
         const s=p.scale*normScale;
-        obj.scale.set(s/aspect,s*aspect,s/aspect);
+        const hBoost=p.kind==='tree'?1.48:1;
+        const wBoost=p.kind==='tree'?1.12:1;
+        obj.scale.set(s*wBoost/aspect,s*aspect*hBoost,s*wBoost/aspect);
         if(group.material)obj.scale.set(s,s*(.39+.16*Math.cos(p.angle)),s*.74);
         obj.updateMatrix();
         for(const m of group.meshes){
@@ -511,6 +549,12 @@ export class IslandForest{
   }
 
   clear(tiles){
+    if(this.barkTex){
+      this.barkTex.dispose();
+      this.barkTex=null;
+      this.barkUniform.value=null;
+      this.hasBarkUniform.value=0;
+    }
     if(this.atlas){
       this.atlas.dispose();
       this.atlas=null;

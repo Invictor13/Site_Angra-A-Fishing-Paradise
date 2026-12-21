@@ -1,7 +1,7 @@
 import { Group, InstancedMesh, Object3D, Frustum, Matrix4, Sphere } from 'three';
 import { diameterPx, detailed, uploadInstances } from './screen-lod.js';
 import { biomes,habitatAtRoll, oceanBiomes, schoolDensity } from './seabed-field.js';
-import { kelpAxis, diveSite, chunkSize, islandScale, bedHeight, oceanHabitat, biomeAt, outsideAuthored, randomAt, bankCover, graniteRange, gorgeSite, gorgeCover, slopeCover } from './seabed-field.js';
+import { kelpAxis, diveSite, chunkSize, islandScale, bedHeight, oceanHabitat, bonfimEcology, biomeAt, outsideAuthored, randomAt, bankCover, graniteRange, gorgeSite, gorgeCover, slopeCover } from './seabed-field.js';
 
 const sector = 14;
 const range = 26;
@@ -92,7 +92,8 @@ export class MarineLife {
         const pz = (z + .21 + .58 * randomAt(x,z,92)) * sector;
         if (gorgeCover(px,pz)>.2 || slopeCover(px,pz)>.24 || outsideAuthored(px,pz) < .01 || bankCover(px,pz)>.15 || graniteRange(px,pz)<14) continue;
         const bottom = bedHeight(px,pz);
-        const eco=oceanHabitat(px,pz,-bottom);
+        const local=bonfimEcology(px,pz,-bottom);
+        const eco=local??oceanHabitat(px,pz,-bottom);
         const habitat=eco && randomAt(x,z,81)<eco.blend?eco:null;
         const kind=habitat && habitatAtRoll(habitat,randomAt(x,z,82));
         const biome=habitat?oceanBiomes[kind]:biomeAt(px,pz);
@@ -127,7 +128,7 @@ export class MarineLife {
     return schools;
   }
 
-  update(camera, time, seaLevel, wildlife,daylight=1,twilight=0,height=1080) {
+  update(camera, time, seaLevel, wildlife,daylight=1,twilight=0,height=1080,surfaceView=false) {
     const cx = Math.floor(camera.position.x / sector), cz = Math.floor(camera.position.z / sector);
     const key = cx + ',' + cz;
     if (key !== this.cell) {
@@ -149,12 +150,13 @@ export class MarineLife {
     for(const s of this.candidates){
       const dx=s.x-x,dz=s.z-z,dy=(s.y+seaLevel-y)*.93;
       const d2=dx*dx+dz*dz+dy*dy;
-      if(d2>=range*range)continue;
+      if(d2>=(surfaceView?21:range)**2 || (surfaceView && s.y< -7))continue;
       s.d=Math.sqrt(d2);
       visible.push(s);
     }
     visible.sort((a,b)=>a.d-b.d);
-    if(visible.length>7)visible.length=7;
+    const schoolBudget=surfaceView?3:7;
+    if(visible.length>schoolBudget)visible.length=schoolBudget;
     for(const s of visible)s.motion=centerAt(s,time,daylight);
     if(camera.isPerspectiveCamera){
       camera.updateWorldMatrix(true,false);
@@ -250,7 +252,15 @@ export class MarineLife {
           pz=prev.z+dz*follow;
         }
         const ground = this.relief.groundAt(px,pz);
-        const bottom = school.y-ground>5 ? ground : this.relief.fishFloor(px,pz,ground);
+        let bottom = school.y-ground>5 ? ground : this.relief.fishFloor(px,pz,ground);
+        if(this.coastFloor && school.y>-8){
+          const floor=this.coastFloor;
+          const r=Math.min(.65,batch.userData.reach*.5);
+          bottom=Math.max(bottom,Math.max(floor(px,pz),floor(px+r,pz),floor(px-r,pz),
+            floor(px,pz+r),floor(px,pz-r))-seaLevel);
+        }
+        // Clamping a fish into a column thinner than its body buries it.
+        if(bottom>-.60)continue;
         const spread=school.cave ? .29 : school.wreck ? .24 : school.gorge ? .42 : Math.min(.89,Math.max(.16,-school.y*.12));
         const cruising=school.y+lift+Math.sin(t*2.7)*spread+Math.sin(t+time*.92)*.23;
         const peck=settled?.5+.5*Math.sin(time*3.2+t):0;

@@ -7,6 +7,7 @@ const boatNodeSpacing = 1.90;
 
 export class Wake {
   constructor() {
+    this.activeUntil = -Infinity;
     this.events = Array.from({ length: capacity }, () => new Vector4(0, 0, -100, 0));
     this.boatTrail = Array.from({ length: boatTrailCapacity }, () => new Vector4(0, 0, -100, 0));
     this.boatTrailMeta = Array.from({ length: boatTrailCapacity }, () => new Vector4(0, -1, 0, 0));
@@ -114,17 +115,22 @@ export class Wake {
 
   emit(source, position, time, strength, interval) {
     if (strength <= 0.025 || time < this.next[source]) return;
+    this.activeUntil = time + 4;
     this.events[this.index].set(position.x, position.z, time, strength);
     this.index = (this.index + 1) % capacity;
     this.next[source] = time + interval;
   }
 
   heightAt(x, z, time) {
+    if (time > this.activeUntil) return this.boatHeightAt(x,z,time);
     let height = 0;
     for (const event of this.events) {
       const age = time - event.z;
       if (age < 0 || age > 4) continue;
-      const edge = Math.hypot(x - event.x, z - event.y) - age * 2.7;
+      const dx=x-event.x, dz=z-event.y, radius=age*2.7;
+      const r2=dx*dx+dz*dz;
+      if (r2 > (radius+1.9)**2) continue;
+      const edge = Math.sqrt(r2) - radius;
       if (Math.abs(edge) > 1.9) continue;
       const fade = Math.min(1, age / 0.20);
       const envelope = Math.exp(-edge * edge * 3.8 - age * 0.8) * fade * fade * (3 - 2 * fade) * event.w;
@@ -207,10 +213,12 @@ export class Wake {
 }
 
 export const wakeGLSL = `
+  uniform float wakeActive;
   uniform vec4 wakeEvents[${capacity}];
 
   vec4 wakesAt(vec2 p, float time) {
     vec4 wake = vec4(0.0);
+    if(wakeActive<.5) return wake;
     for (int i = 0; i < ${capacity}; i++) {
       vec4 event = wakeEvents[i];
       float age = time - event.z;

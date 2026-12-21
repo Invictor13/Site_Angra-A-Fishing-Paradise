@@ -1,7 +1,7 @@
 const slots = Array.from({ length: 9 }, (_, index) => `Digit${index + 1}`);
 const bindings = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyR', 'Escape', 'KeyE', 'KeyF', 'KeyG', 'KeyX', 'KeyJ', 'KeyB', 'KeyM', 'KeyL', 'KeyP', ...slots,
+  'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyR', 'Escape', 'KeyE', 'KeyF', 'KeyT', 'KeyV', 'KeyZ', 'KeyN', 'KeyG', 'KeyX', 'KeyJ', 'KeyB', 'KeyM', 'KeyL', 'KeyP', ...slots,
 ]);
 
 const clampUnit = value => Math.max(-1, Math.min(1, value));
@@ -151,6 +151,10 @@ export class Input {
 
   commands() {
     const commands = {
+      view: this.pressed.has('KeyF'),
+      crouch: this.pressed.has('KeyV'),
+      sit: this.pressed.has('KeyZ'),
+      lie: this.pressed.has('KeyN'),
       interact: this.pressed.has('KeyE'),
       leaveBoat: this.pressed.has('KeyX'),
       lamp: this.pressed.has('KeyL'),
@@ -163,7 +167,7 @@ export class Input {
       jump: this.pressed.has('Space'),
       fishing: {
         cancel: this.pressed.has('Secondary'),
-        castKey: this.pressed.has('KeyF'),
+        castKey: this.pressed.has('KeyT'),
         pressed: this.pressed.has('Primary'),
         held: this.mouseHeld || this.touchHeld.has('Primary'),
       },

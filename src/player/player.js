@@ -92,7 +92,7 @@ export class Player {
     this.pitch = MathUtils.clamp(this.pitch - pitch, -1.48, 1.48);
   }
 
-  move(dt, { forward, strafe, vertical, sprint }, surface) {
+  move(dt, { forward, strafe, vertical, sprint, crouch = false }, surface) {
     const wading = !this.swimming && this.feet.y < this.seaLevel - 0.13;
     if (this.jumpBuffer > 0 && this.grounded && !this.swimming && !wading) {
       this.verticalVelocity = launchSpeed;
@@ -103,19 +103,19 @@ export class Player {
 
     const x = -Math.sin(this.yaw) * forward + Math.cos(this.yaw) * strafe;
     const z = -Math.cos(this.yaw) * forward - Math.sin(this.yaw) * strafe;
-    const running = sprint && !this.swimming && !wading && (forward !== 0 || strafe !== 0);
-    const speed = this.swimming ? swimSpeed * (this.finSpeed??1) * (sprint ? 1.42 : 1) : wading ? 1.8 : running ? runSpeed : walkSpeed;
+    const running = !crouch && sprint && !this.swimming && !wading && (forward !== 0 || strafe !== 0);
+    const speed = this.swimming ? swimSpeed * (this.finSpeed??1) * (sprint ? 1.42 : 1) : wading ? 1.8 : running ? runSpeed : crouch ? walkSpeed * .55 : walkSpeed;
     const acceleration = this.swimming ? 4.3 : this.grounded ? 19 : 5;
     this.desired.set(x, 0, z).clampLength(0, 1).multiplyScalar(speed);
     this.velocity.lerp(this.desired, 1 - Math.exp(-acceleration * dt));
     this.delta.copy(this.velocity).multiplyScalar(dt);
 
     if (this.swimming) this.swim(dt, vertical, surface, sprint);
-    else this.walk(dt, surface);
+    else this.walk(dt, surface, crouch);
     this.sprinting = Boolean(running && !this.swimming && this.pace > walkSpeed + 0.25);
   }
 
-  walk(dt, surface) {
+  walk(dt, surface, crouch = false) {
     const { feet, candidate, collision, delta } = this;
     candidate.copy(feet).add(delta);
     const support = this.grounded ? collision.ground(candidate, maxStep, 0.31) : null;
@@ -148,7 +148,7 @@ export class Player {
     feet.copy(candidate);
     this.grounded = (grounded && this.verticalVelocity <= 0) || support !== null;
     if (this.grounded) this.verticalVelocity = 0;
-    this.eye.copy(feet).y += eyeHeight;
+    this.eye.copy(feet).y += eyeHeight - (crouch ? .25 : 0);
 
     if (feet.y < this.seaLevel - 0.86) {
       this.swimming = true;

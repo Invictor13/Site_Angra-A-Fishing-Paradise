@@ -54,7 +54,7 @@ export const reefPigment = `
   // The atlas height and sky channels belong exclusively to Bonfim.
   // The repeatable grain and pores also work on the travelling colonies.
   float localAtlas=reefMask(siteUV);
-  float inReef=reefStrength*waterImmersion*(1.-smoothstep(14.,24.,distance(cameraPosition,waterWorld)));
+  float inReef=reefStrength*max(waterImmersion,smoothstep(.02,.25,seaLevel-waterWorld.y))*(1.-smoothstep(14.,24.,distance(cameraPosition,waterWorld)));
   vec3 dpX=dFdx(waterWorld),dpY=dFdy(waterWorld);
   vec2 grainUV=waterWorld.xz+waterWorld.y*vec2(.61,.47);
   #if defined(REEF_POLYP) || defined(REEF_KELP)
@@ -81,6 +81,9 @@ export const reefPigment = `
       float ledge=1.-smoothstep(16.,36.,length(waterWorld.xz-vec2(144.,16.)));
       float gorge=1.-smoothstep(16.,30.,length(waterWorld.xz-vec2(-144.,16.)));
       ledge=max(max(ledge,gorge),smoothstep(126.,180.,length(waterWorld.xz))*.84);
+      #ifdef COASTAL_STONE
+        ledge=1.;
+      #endif
       // The chamber and both mouths share the offshore granite material.
       ledge=max(ledge,abs(caveRoof.w)*(1.-smoothstep(8.,12.,length(waterWorld.xz-caveRoof.xz))));
       if(ledge>.001){
@@ -97,6 +100,18 @@ export const reefPigment = `
         float mineral=dot(rockPhoto,vec3(.33,.55,.12));
         float crust=smoothstep(.28,.48,mineral+.23*pore+.13*grain);
         vec3 rockTint=vec3(.024,.026,.028)+mineral*vec3(.46,.45,.41)+crust*vec3(.19,.14,.084);
+        #ifdef COASTAL_STONE
+          // Warm mineral highlights and patchy biofilm, using the same photo
+          // on all faces without visible UV seams or flat blue polygons.
+          float film=smoothstep(.14,.39,rockPhoto.g+.19*grain+.08*sin(pStone.x*2.+pStone.y*3.));
+          float oxide=smoothstep(.26,.52,rockPhoto.r+.24*pore+.12*sin(pStone.z*3.-pStone.y*2.));
+          rockTint=mix(rockTint,vec3(.18,.069,.048)*(.58+mineral*2.),oxide*.68);
+          rockTint+=film*vec3(.042,.085,.014);
+          rockTint=mix(rockTint*1.28,rockTint*vec3(.65,.76,.48),film*.58);
+          #ifdef USE_COLOR
+            rockTint*=vColor.rgb;
+          #endif
+        #endif
         #ifdef USE_COLOR
           rockTint*=mix(vec3(1.),vec3(1.15,1.14,1.18)*vColor.rgb*1.54,gorge);
         #endif

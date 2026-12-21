@@ -107,15 +107,17 @@ export class Meadow {
 
   update(camera){
     const {x,z}=camera.position;
-    this.group.visible=this.underwater.ocean.uniforms.immersed.value>.3 &&
-      Math.hypot(x-meadowSite.x,z-meadowSite.z)<48;
+    const immersed=this.underwater.ocean.uniforms.immersed.value>.3;
+    const surface=(this.underwater.ocean.uniforms.surfaceVisibility?.value??0)>.015;
+    this.group.visible=(immersed||surface) &&
+      Math.hypot(x-meadowSite.x,z-meadowSite.z)<(immersed?48:23);
     if(!this.group.visible)return;
     if(!this.tiles.length)this.grow();
     for(const tile of this.tiles){
       const d=Math.hypot(x-tile.x,z-tile.z);
-      tile.meshes[0].visible=d<26;
+      tile.meshes[0].visible=d<(immersed?26:17);
       // Detail has already faded at 6.8 m, plus the half diagonal of a tile.
-      tile.meshes[1].visible=d<9;
+      tile.meshes[1].visible=immersed && d<9;
     }
   }
 }

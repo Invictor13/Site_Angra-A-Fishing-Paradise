@@ -197,7 +197,9 @@ async function test(){
   assert(!garden.group.visible);
   const detailed=[...bed.templates.keys()].filter(k=>k.endsWith('_LOD')).map(k=>k.slice(0,-4));
   console.log('X Z altura bioma próximas distantes triângulos semLOD noCampoVisual');
-  assert.equal(detailed.length,6);
+  assert.equal(detailed.filter(name=>!name.includes('_Litoral')).length,6);
+  assert.equal(detailed.filter(name=>name.includes('_Litoral')).length,15);
+  const sharedTrees=detailed.filter(name=>!name.startsWith('Alga_')&&!bed.templates.get(name+'_LOD').userData.decorative).length;
   assert(detailed.includes('Alga_Oceano'));
   const times=[], covered=new Set();
   const species=new Set();
@@ -243,7 +245,8 @@ async function test(){
         const p=new Vector3().setFromMatrixPosition(m);
         const key=p.toArray().join(',');
         assert(!seen.has(key));seen.add(key);
-        assert(p.y<bedHeight(p.x,p.z)+.001);
+        const supported=(chunk.userData.coastAnchors??[]).some(a=>a.name===template.name&&a.point.distanceTo(p.clone().sub(chunk.position))<.002);
+        assert(supported||p.y<bedHeight(p.x,p.z)+.001);
         const d=p.distanceTo(camera.position);
         assert(data.near?d<lodDistance+.02:d>lodDistance-.02);
         const box=obj.geometry.boundingBox.clone().applyMatrix4(m);
@@ -285,9 +288,11 @@ async function test(){
   for(const pair of [[1,60],[80,99],[172,-300],[42,-15],[-50,-33],[238,48],[998,991],[4,-33]])point(...pair);
   assert.deepEqual(a,point(13,48));
   point(375,-370);
-  assert.deepEqual(covered,new Set(detailed));
-  point(13,48);
-  assert.equal(bed.relief.trees.size,5);
+  // The new coastal models are exercised separately against the actual
+  // loaded Bonfim bathymetry in testar-reforma-bonfim.mjs.
+  for(const name of detailed.filter(name=>!name.includes('_Litoral')))assert(covered.has(name),name);
+  point(24,-28);
+  assert.equal(bed.relief.trees.size,sharedTrees);
   let contacts=0, fish=0;
   for(const group of bed.chunks.values()){
     for(const rock of group.userData.rocks||[]){
@@ -366,7 +371,7 @@ async function test(){
     bed.relief.resolve(camera.position,.30);
     cpu.push(performance.now()-start);
   }
-  assert.equal(bed.relief.trees.size,5);
+  assert.equal(bed.relief.trees.size,sharedTrees);
   const collision=new WorldCollision([]);
   collision.reefRelief=bed.relief;
   for(const [cx,cz] of [[1,1],[1,2],[2,1],[2,2],[-3,3]]){

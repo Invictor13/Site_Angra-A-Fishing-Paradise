@@ -1,5 +1,9 @@
 import { getTurfCarpetTexture } from './bonfim-pbr.js';
-import {BufferGeometry,CanvasTexture,Color,DoubleSide,Float32BufferAttribute,Group,InstancedMesh,LinearFilter,LinearMipmapLinearFilter,Mesh,MeshBasicMaterial,MeshLambertMaterial,MeshStandardMaterial,MathUtils,NoColorSpace,Object3D,Points,RepeatWrapping,ShaderMaterial,Vector3} from 'three';
+import {BufferGeometry,CanvasTexture,Color,DoubleSide,Float32BufferAttribute,Group,InstancedMesh,LinearFilter,LinearMipmapLinearFilter,Mesh,MeshBasicMaterial,MeshLambertMaterial,MeshStandardMaterial,MathUtils,NoColorSpace,Object3D,Points,RepeatWrapping,ShaderMaterial,SRGBColorSpace,TextureLoader,Vector3} from 'three';
+import soloSerapilheiraUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-serapilheira.jpg';
+import soloBarroUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-barro-raizes.jpg';
+import soloMusgoUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-musgo-humus.jpg';
+import soloTapeteUrl from '../../modelos/Ambientes/ilha-velha/mata/tapete-rasteiro.jpg';
 import samples from '../../modelos/Ambientes/ilha-velha/3-Topografia/ilha-velha-2m.bin';
 import {bedVertex,installIslandHeight,noise} from './seabed-field.js';
 import {IslandCollision} from './collision.js';
@@ -9,6 +13,7 @@ import {IslandForest} from './ilha-velha-mata.js';
 import {buildRiver} from './ilha-velha-rio.js';
 import {buildVillage,street} from './ilha-velha-vila.js';
 import {buildIslandRocks} from './ilha-velha-rochas.js';
+import {buildForestTrails} from './ilha-velha-trilhas.js';
 
 // Plan coordinates U,V start at (-140,-160). Signed centimetres every two metres.
 const grid=new DataView(samples.buffer,samples.byteOffset,samples.byteLength);
@@ -456,6 +461,8 @@ export class IlhaVelha {
       shader.uniforms.hasCanopy={value:this.canopyMap?1:0};
       shader.uniforms.turfMap={value:getTurfCarpetTexture()};
       shader.uniforms.hasTurf={value:getTurfCarpetTexture()?1:0};
+      shader.uniforms.isleOrigin={value:this.forest.origin};
+      shader.uniforms.isleForward={value:this.forest.forward};
       shader.vertexShader='attribute float shore;\nvarying vec3 islandPoint;\nvarying vec3 islandNormal;\nvarying float islandShore;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         islandPoint=(modelMatrix*vec4(position,1.)).xyz;
@@ -471,6 +478,8 @@ export class IlhaVelha {
         uniform float hasCanopy;
         uniform sampler2D turfMap;
         uniform float hasTurf;
+        uniform vec3 isleOrigin;
+        uniform vec3 isleForward;
       `+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 p=islandPoint;
@@ -534,7 +543,11 @@ export class IlhaVelha {
           vec3 turfCol=texture2D(turfMap,p.xz*0.65).rgb;
           float flatLawn=smoothstep(0.35,0.68,wN.y)*smoothstep(0.85,1.7,h)*(1.-smoothstep(85.,130.,distView));
           float isGreen=smoothstep(-0.02,0.03,diffuseColor.g-diffuseColor.r*0.85)*smoothstep(0.02,0.08,diffuseColor.g-diffuseColor.b);
-          diffuseColor.rgb=mix(diffuseColor.rgb,turfCol*0.95,flatLawn*isGreen*0.92);
+          vec2 ivD=p.xz-isleOrigin.xz;
+          float ivU=429.0-isleForward.z*ivD.x+isleForward.x*ivD.y;
+          float ivV=46.0+isleForward.x*ivD.x+isleForward.z*ivD.y;
+          float ivVil=smoothstep(362.,380.,ivU)*(1.-smoothstep(538.,556.,ivU))*smoothstep(48.,64.,ivV)*(1.-smoothstep(154.,172.,ivV));
+          diffuseColor.rgb=mix(diffuseColor.rgb,turfCol*0.95,flatLawn*isGreen*ivVil*0.92);
         }
         float veins=sin(p.y*1.6+p.x*.68+p.z*.28+2.7*sin(p.z*.61+p.y*.33)+2.*sin(p.x*.34+p.z*.52));
         float stone=smoothstep(.75,1.15,diffuseColor.r/max(.001,diffuseColor.g));
@@ -565,12 +578,33 @@ export class IlhaVelha {
   setSurfaceMaps(maps,water){
     this.maps=maps;
     this.forest.maps=maps;
+    if(!this.soilMaps && typeof document!=='undefined'){
+      const tl=new TextureLoader();
+      const loadSoil=url=>{
+        const t=tl.load(url);
+        t.colorSpace=SRGBColorSpace;
+        t.wrapS=t.wrapT=RepeatWrapping;
+        t.anisotropy=8;
+        return t;
+      };
+      this.soilMaps={
+        litter:loadSoil(soloSerapilheiraUrl),
+        clay:loadSoil(soloBarroUrl),
+        moss:loadSoil(soloMusgoUrl),
+        carpet:loadSoil(soloTapeteUrl),
+      };
+    }
     this.detail=new MeshStandardMaterial({vertexColors:true});
     this.detail.onBeforeCompile=shader=>{
       this.material.onBeforeCompile(shader);
       for(const key of ['sand','sandNormal','albedo','normal','arm']){
         shader.uniforms['isle_'+key]={value:maps[key]};
       }
+      shader.uniforms.soilLitter={value:this.soilMaps?.litter??null};
+      shader.uniforms.soilClay={value:this.soilMaps?.clay??null};
+      shader.uniforms.soilMoss={value:this.soilMaps?.moss??null};
+      shader.uniforms.soilCarpet={value:this.soilMaps?.carpet??null};
+      shader.uniforms.hasForestSoil={value:this.soilMaps?1:0};
       const sea=water.ocean.uniforms;
       Object.assign(shader.uniforms,{waterTime:sea.time,waterSea:sea.seaState,waterDay:sea.daylight,
         sandAtlas:water.beachAtlas(),siltPhoto:{value:maps.sand}});
@@ -583,6 +617,8 @@ export class IlhaVelha {
         uniform float isleSea,waterTime,waterSea,waterDay,waterGust;
         uniform sampler2D sandAtlas,siltPhoto;
         uniform sampler2D isle_sand,isle_sandNormal,isle_albedo,isle_normal,isle_arm;
+        uniform sampler2D soilLitter,soilClay,soilMoss,soilCarpet;
+        uniform float hasForestSoil;
         float ivSedHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
         float ivSedNoise(vec2 p){vec2 g=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ivSedHash(g),ivSedHash(g+vec2(1.,0.)),f.x),mix(ivSedHash(g+vec2(0.,1.)),ivSedHash(g+1.),f.x),f.y);}
       `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
@@ -629,8 +665,42 @@ export class IlhaVelha {
         granite=mix(granite,vec3(.26,.28,.115)*(.62+grit),lichen*.56);
         granite*=mix(vec3(1.),vec3(.39,.47,.44),wash);
         vec3 turfTile=hasTurf>0.5?texture2D(turfMap,q.xz*1.45).rgb:vec3(.18,.32,.08);
-        vec3 scrub=turfTile*mix(vec3(.68,.78,.64),vec3(1.16,1.10,.78),
+        vec3 villageLawn=turfTile*mix(vec3(.68,.78,.64),vec3(1.16,1.10,.78),
           clamp(.1+patches*1.7+grit*.75,0.,1.));
+        // Keep manicured green lawn ONLY inside the village clearing!
+        // Everywhere else in the forest, blend 3 real photorealistic Atlantic Forest soils:
+        // wet leaf litter (serapilheira), reddish clay w/ roots, and velvety mossy humus!
+        vec2 sd=q.xz-isleOrigin.xz;
+        float sU=429.0-isleForward.z*sd.x+isleForward.x*sd.y;
+        float sV=46.0+isleForward.x*sd.x+isleForward.z*sd.y;
+        float inVillage=smoothstep(362.,380.,sU)*(1.-smoothstep(538.,556.,sU))*smoothstep(48.,64.,sV)*(1.-smoothstep(154.,172.,sV));
+        vec3 scrub=villageLawn;
+        float forestWet=0.;
+        if(hasForestSoil>0.5 && inVillage<0.999){
+          // Varied domain-warped organic zones (~6-14m patches) so ALL 3 real soils appear richly everywhere!
+          float fWarpX=ivSedNoise(q.xz*0.095+vec2(3.1,1.7))-0.5;
+          float fWarpZ=ivSedNoise(q.xz*0.095-vec2(1.9,4.2))-0.5;
+          vec2 fW=q.xz+vec2(fWarpX,fWarpZ)*7.5;
+          float fA=ivSedNoise(fW*0.075+vec2(1.7,4.3))*0.65+ivSedNoise(fW*0.21-vec2(2.3,1.1))*0.35;
+          float fB=ivSedNoise(fW*0.088-vec2(4.9,2.2))*0.62+ivSedNoise(fW*0.24+vec2(1.1,5.6))*0.38;
+          float fFin=ivSedNoise(q.xz*0.42+vec2(5.1,2.6));
+          vec3 colLitter=texture2D(soilLitter,q.xz*0.44+vec2(fWarpX,fWarpZ)*0.08).rgb;
+          vec3 colClay=texture2D(soilClay,q.xz*0.40+vec2(0.17,0.63)).rgb;
+          vec3 colMoss=texture2D(soilMoss,q.xz*0.46+vec2(0.41,0.19)).rgb;
+          vec3 colCarpet=texture2D(soilCarpet,q.xz*0.52+vec2(0.29,0.71)).rgb;
+          // Rich Atlantic Forest floor: ~40% lush green living carpet, ~25% leaf litter, ~18% moss, ~17% clay w/ roots
+          float clayW=smoothstep(0.46,0.72,fA+(1.-N.y)*0.50);
+          float mossW=smoothstep(0.46,0.72,fB+damp*0.28);
+          float carpetW=smoothstep(0.32,0.68,ivSedNoise(fW*0.068-vec2(1.4,3.8))*0.62+fFin*0.38);
+          vec3 fFloor=mix(colLitter,colClay,clayW*0.85);
+          fFloor=mix(fFloor,colMoss,mossW*(1.-clayW*0.40));
+          fFloor=mix(fFloor,colCarpet,carpetW*(1.-clayW*0.48)*0.92);
+          // Subtle micro-contrast dappled rainforest canopy light
+          float dap=smoothstep(0.42,0.82,ivSedNoise(q.xz*0.17+vec2(2.1,5.7))*0.62+fFin*0.38);
+          fFloor*=mix(vec3(0.66,0.72,0.68),vec3(1.16,1.10,0.92),dap);
+          scrub=mix(fFloor,villageLawn,inVillage);
+          forestWet=plants*(1.-inVillage)*smoothstep(0.42,0.84,mossW*0.55+clayW*0.45)*0.30;
+        }
         vec3 surface=dry*beach+granite*cliff+scrub*plants;
         diffuseColor.rgb=mix(diffuseColor.rgb,surface,fadeNear);
         vec2 sA=texture2D(isle_sandNormal,uvSand).xy*2.-1.;
@@ -640,11 +710,11 @@ export class IlhaVelha {
         vec2 b=texture2D(isle_normal,top).xy*2.-1.;
         vec2 c=texture2D(isle_normal,front).xy*2.-1.;
         vec3 bump=w.x*vec3(0.,a.y,a.x)+w.y*vec3(b.x,0.,b.y)+w.z*vec3(c,0.);
-        bump=bump*(cliff*.9+plants*.52)+vec3(s.x,0.,s.y)*(.88*beach-.46*wet)+vec3(.18,0.,1.)*(ridge+sandBumpDune)*beach;
+        bump=bump*(cliff*.9+plants*.68)+vec3(s.x,0.,s.y)*(.88*beach-.46*wet)+vec3(.18,0.,1.)*(ridge+sandBumpDune)*beach;
         normal=mat3(viewMatrix)*normalize(N+fadeNear*(bump-N*dot(N,bump)));
         vec2 arm=texture2D(isle_arm,top).rg;
         diffuseColor.rgb*=1.-fadeNear*cliff*.45*(1.-arm.r);
-        roughnessFactor=mix(1.,.89-.71*wet+cliff*(mix(arm.g,.29,wash)-.89),fadeNear);
+        roughnessFactor=mix(1.,.89-.71*wet-forestWet+cliff*(mix(arm.g,.29,wash)-.89),fadeNear);
       `);
     };
   }
@@ -678,6 +748,7 @@ export class IlhaVelha {
         }
         if(this.atmosphere){this.atmosphere.removeFromParent();this.atmosphere.dispose();this.atmosphere=null;}
         if(this.rocks){this.rocks.dispose();this.rocks=null;}
+        if(this.trails){this.trails.removeFromParent();this.trails.dispose();this.trails=null;}
         this.forest.clear(this.tiles);
         for(const tile of this.tiles){
           if(tile.collider)this.collision.islands.splice(this.collision.islands.indexOf(tile.collider),1);
@@ -727,6 +798,8 @@ export class IlhaVelha {
               s.uniforms.uDy={value:layer.dy};
               s.uniforms.uLift={value:layer.lift};
               s.uniforms.uLevel={value:this.level};
+              s.uniforms.uIsleO={value:this.forest.origin};
+              s.uniforms.uIsleF={value:this.forest.forward};
               s.vertexShader='attribute vec2 layers;\nvarying vec2 vLayers;\nvarying vec3 vTurfP;\nvarying vec3 vTurfN;\nuniform float uDy;\n'+s.vertexShader.replace(
                 '#include <begin_vertex>',
                 `#include <begin_vertex>
@@ -735,9 +808,13 @@ export class IlhaVelha {
                 vTurfN=normalize(mat3(modelMatrix)*objectNormal);
                 transformed.y+=uDy;`
               );
-              s.fragmentShader='varying vec2 vLayers;\nvarying vec3 vTurfP;\nvarying vec3 vTurfN;\nuniform float uLift,uLevel;\n'+s.fragmentShader.replace(
+              s.fragmentShader='varying vec2 vLayers;\nvarying vec3 vTurfP;\nvarying vec3 vTurfN;\nuniform float uLift,uLevel;\nuniform vec3 uIsleO,uIsleF;\n'+s.fragmentShader.replace(
                 '#include <map_fragment>',
-                `if(vLayers.x>0.35 || vLayers.y>0.35 || vTurfN.y<0.52 || vTurfP.y<uLevel+0.9)discard;
+                `vec2 tD=vTurfP.xz-uIsleO.xz;
+                float tU=429.0-uIsleF.z*tD.x+uIsleF.x*tD.y;
+                float tV=46.0+uIsleF.x*tD.x+uIsleF.z*tD.y;
+                if(tU<374.0 || tU>544.0 || tV<56.0 || tV>160.0)discard;
+                if(vLayers.x>0.35 || vLayers.y>0.35 || vTurfN.y<0.52 || vTurfP.y<uLevel+0.9)discard;
                 vec4 sampledDiffuseColor=texture2D(map,vTurfP.xz*1.45);
                 sampledDiffuseColor.rgb*=uLift;
                 diffuseColor*=sampledDiffuseColor;`
@@ -796,6 +873,14 @@ export class IlhaVelha {
     }
     if(this.rocks){
       this.rocks.visible=this.ready && !underwater;
+    }
+    if(this.ready && !this.trails){
+      this.trails=buildForestTrails(this.forest,this.maps);
+      this.scene.add(this.trails);
+    }
+    if(this.trails){
+      this.trails.visible=this.ready && !underwater;
+      if(this.trails.visible)this.trails.tick(time,daylight,eye);
     }
     this.forest.update(this.tiles,eye,this.ready && !underwater);
     this.horizon.visible=!underwater && !this.ready && distance<2850;

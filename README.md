@@ -1,5 +1,35 @@
 # Angra Fishing Paradise
 
+## Óptica da superfície marítima
+
+No Tour Automático (H), **Bonfim - Transparência e horizonte** compara o mesmo ponto do píer olhando para baixo e depois para o horizonte. Próximo à câmera, os peixes e pedras continuam visíveis. Em ângulo rasante, a água reflete o céu e não revela as bordas da geometria submersa.
+
+- A transmissão considera a distância total estimada até o fundo, a profundidade, o ângulo em relação ao plano da água e a turbidez. Um raio que entra na água perto da câmera, mas termina longe, perde visibilidade gradualmente. A transparência termina antes de 16 m e respeita a distância real aos setores residentes.
+- As superfícies submersas recebem perda seletiva de cor, dispersão e cáusticas atenuadas, calculadas pelo comprimento efetivo dentro da água. A reflexão aumenta em ângulo rasante; a cor do banco raso deixa de ser tão saturada.
+- Uma pequena distorção de projeção acompanha as ondulações nos objetos submersos observados de cima. É uma aproximação visual da refração, sem uma segunda renderização de cena ou alteração nas colisões.
+- O orçamento de nove setores e de cardumes da superfície não aumenta. `tools/testar-optica-superficie.mjs` verifica os limites ópticos, as condições climáticas e as lacunas entre setores.
+
+## Reformulação aquática da Bonfim
+
+Teste as estações **Bonfim - Da superfície ao fundo** e **Bonfim - Costão e recifes renovados** no Tour Automático (H). A primeira permite comparar a zona do píer antes e depois de mergulhar; a segunda percorre a transição entre abrigo do costão, areia e colônias mais afastadas.
+
+- A antiga malha de pedras e algas embutida no módulo da ilha não entra mais na cena nem na árvore de colisões; a praia, relevo e estruturas terrestres permanecem. O abrigo da garoupa foi reconstruído com granito esculpido e raízes de algas na batimetria real.
+- A biblioteca costeira tem nove pares de modelos com LOD: seixos, blocos, lajes, dobras de granito, duas algas, coral-cérebro, esponja e gorgônia. Os materiais usam os mapas fotográficos já disponíveis no projeto e os mesmos efeitos ópticos subaquáticos.
+- A distribuição determinística alterna áreas abertas de areia com pequenas aglomerações de pedra e vegetação. As novas colônias de coral começam abaixo de 3,7 m, afastadas do litoral, com transições graduais para os biomas existentes. A areia próxima à costa tem ondulações mais fracas, irregulares e pigmento granular.
+- Os modelos são compartilhados entre setores, sem aumento no limite de setores ou cardumes; os blocos maiores têm colisões simplificadas e os seixos decorativos não adicionam colisões.
+
+`tools/testar-reforma-bonfim.mjs` verifica a remoção dos modelos antigos, os LODs, a profundidade, o posicionamento no terreno e as colisões dos novos setores.
+
+## Oceano contínuo — integração da Bonfim
+
+No **Tour Automático → H → Bioma / Câmera**, selecione **Bonfim — Da superfície ao fundo**. A câmera permanece junto ao píer, olha para as águas rasas, mergulha e volta a emergir no mesmo percurso de 24 segundos. No jogo livre, caminhe pela ponte, olhe para baixo e entre na água: o primeiro mergulho não interrompe a simulação com uma tela de preparação.
+
+- A superfície deixa transparecer o fundo real, rochas e cardumes próximos. A transmissão varia com a profundidade, ângulo, ondulação, chuva e densidade óptica; a transparência recua em águas profundas e a longa distância.
+- O limite permanece em nove setores de 32 m, com um orçamento de três cardumes na superfície e sete em mergulho. Os níveis de detalhe de vegetação e colônias são mais econômicos acima da água. O mesmo setor e suas colisões persistem durante a passagem.
+- A geração da costa da Bonfim favorece areia e pequenos elementos nas águas rasas, aumentando a vegetação e colônias gradualmente com distância e profundidade. Rochas, corais e algas de preenchimento usam peças modernas da biblioteca existente. Os centros dos biomas, locais de pesca e referências cartográficas foram mantidos.
+
+O teste `tools/testar-oceano-continuo.mjs` cobre a política de visibilidade, a biblioteca de modelos, a trajetória do tour, os limites de cardumes e a reutilização dos setores ao cruzar a água. A composição da superfície utiliza transparência com a geometria verdadeira atrás dela, sem uma passagem extra de renderização de refração.
+
 Protótipo em primeira pessoa com navegação pelo mar, pesca no píer da Bonfim e mergulho pela prainha.
 
 ## Alpha 7.2 · Costão granítico terrestre
@@ -248,6 +278,18 @@ Na vista **Parede**, compare a versão anterior acima com as nervuras das folhas
 
 [Parede em detalhe](docs/alpha-2/parede-detalhes.png) · [Com splats](docs/alpha-2/splats-detalhes.png) · [Canal](docs/alpha-2/canal-detalhes.png) · [Garoupa](docs/alpha-2/garoupa-detalhes.png)
 
+## Bonfim — mosaico de biomas costeiros
+
+A costa renovada usa um campo ecológico contínuo para combinar areia, capim-marinho,
+granito e recifes. A prainha, o píer e o banco de areia conservam corredores livres;
+pradarias em enseadas protegidas e costões com fendas dão lugar a colônias mais afastadas
+e profundas. O conjunto costeiro tem 15 modelos com LOD, incluindo duas novas variedades
+de algas e duas de corais. Picos e cristas sustentam colônias no topo e nas faces laterais. As colônias crescem sobre pontos de contato calculados nas
+malhas das rochas, compartilhados pelos dois níveis de detalhe. O campo também orienta
+a cor do sedimento e os cardumes procedurais. Os biomas especiais e seus acessos permanecem.
+No tour, compare **Bonfim - Costão renovado**, **Bonfim - Pradaria costeira** e
+**Bonfim - Recife costeiro**. As regras de streaming e a óptica da água não mudaram.
+
 ## Alpha 1 · Banco de areia da Bonfim
 
 Selecione **Banco de areia → Imersão** para acompanhar uma volta de 20 segundos. A câmera atravessa a superfície, passa rente ao banco, vira para observar o rastro das nadadeiras e emerge. Use **H** para ver a cena sem o painel. [Microbolhas](docs/alpha-1/bolhas.png) · [Sedimentos em suspensão](docs/alpha-1/dissipa.png) · [Retorno à superfície](docs/alpha-1/gotas.png)
@@ -298,7 +340,9 @@ O cardume passa entre os apoios e aumenta a chance de mordida nas proximidades d
 | J | Abrir o caderno com a primeira captura e o recorde de peso de cada espécie |
 | G | Baixar ou recolher a âncora |
 | 1–9 | Selecionar um atalho. A vara entra em cena no 1 e é guardada ao escolher um espaço vazio |
-| Clique esquerdo | Arremessar e fisgar. Segure para recolher |
+| F | Alternar entre primeira e terceira pessoa |
+| V / Z / N | Agachar / sentar / deitar. Mover-se encerra o descanso |
+| Clique esquerdo / T | Clique para arremessar ou fisgar. Segure para recolher. T também arremessa |
 | C | Mergulhar |
 | Espaço | Pular em terra, subir durante o nado ou frear o barco |
 | R | Voltar ao pátio e levar o barco de volta à Bonfim |
@@ -320,7 +364,7 @@ Os recifes da prainha, das estacas e do costão são preparados no primeiro merg
 
 Para visitar o **Recife de referência**, saia de barco pelo píer e siga em diagonal à esquerda por cerca de 35 metros. Mergulhe para encontrar o banco de areia com corais e algas. O paredão fica no lado voltado para mar aberto. O conjunto do Blender fica em `modelos/Ambientes/recife-referencia/`.
 
-Além do recife de referência, o fundo procedural combina bancos de areia, recifes de corais e costões profundos. Navegue para longe da Bonfim e mergulhe para registrar no caderno o bioma e as coordenadas do trecho. A mesma região reaparece ao voltar. Os trechos submersos são gerados conforme a proximidade, com até nove ativos ao redor do mergulhador. Na superfície, esse sistema não gera nem desenha trechos.
+Além do recife de referência, o fundo procedural combina bancos de areia, recifes de corais e costões profundos. Navegue para longe da Bonfim e mergulhe para registrar no caderno o bioma e as coordenadas do trecho. A mesma região reaparece ao voltar. Os trechos submersos são gerados conforme a proximidade, com até nove ativos ao redor do mergulhador. Na superfície, os mesmos trechos próximos são exibidos quando a profundidade e a altura da câmera permitem observar o fundo.
 
 O fundo de transição acompanha o declive da prainha até o mar aberto. Os cardumes circulam em profundidades diferentes, com espécies costeiras perto da Bonfim e peixes de passagem também longe do fundo. As peças editáveis de algas, rochas e fauna ficam na biblioteca marinha do recife de referência.
 

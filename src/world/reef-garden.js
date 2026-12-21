@@ -96,7 +96,7 @@ export function seaFan(form=0,far=false){
   return geo;
 }
 
-function mound(detail){
+export function mound(detail){
   const geo=new SphereGeometry(1,detail,Math.floor(detail*.67));
   const p=geo.attributes.position;
   const colors=[];

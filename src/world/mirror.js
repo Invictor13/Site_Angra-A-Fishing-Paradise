@@ -85,17 +85,32 @@ export class SeaMirror {
     this.scene.add(this.land,this.hull);
   }
 
-  update(renderer,camera){
+  update(renderer,camera,now=performance.now()){
     const {seaLevel,uniforms:u}=this.ocean;
     u.mirrorLevel.value=seaLevel;
     const p=camera.position;
     const dist=Math.min(p.length(),p.distanceTo(this.boat.position));
     if(p.y<=seaLevel || u.immersed.value>.2 || dist>130){
+      this.lastMirrorTime=-Infinity;
       u.mirrorStrength.value=0;
       return;
     }
     u.mirrorStrength.value=Math.min(1,(130-dist)/32);
+    // The stored matrix reprojects the last reflection between updates.
+    const projected=dist/(u.surfScale?.value??1);
+    const interval=50*Math.min(1,Math.max(0,(projected-24)/55));
+    if(now>=this.lastMirrorTime && now-this.lastMirrorTime<interval &&
+       this.lastRotation.angleTo(camera.quaternion)<.035 &&
+       this.lastEye.distanceToSquared(p)<.25 && this.lastProjection.equals(camera.projectionMatrix))return;
+    // Reuse the projection while stationary. Refresh immediately on camera motion.
+    if(now>=this.lastMirrorTime && now-this.lastMirrorTime<90 &&
+       this.lastEye.equals(p) && this.lastRotation.equals(camera.quaternion) &&
+       this.lastProjection.equals(camera.projectionMatrix))return;
     if(this.ocean.light){this.skip=!this.skip;if(this.skip && this.readyOnce)return;}
+    this.lastMirrorTime=now;
+    (this.lastEye??=p.clone()).copy(p);
+    (this.lastRotation??=camera.quaternion.clone()).copy(camera.quaternion);
+    (this.lastProjection??=camera.projectionMatrix.clone()).copy(camera.projectionMatrix);
     this.readyOnce=true;
     this.land.visible=p.length()<135;
     this.boat.updateWorldMatrix(true,false);

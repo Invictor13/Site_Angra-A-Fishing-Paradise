@@ -141,6 +141,29 @@ export const waterColumn = `
 
 export const submergedLight = `
   float subDepth = max(0.,seaLevel-waterWorld.y);
+  // Integrate attenuation along the actual submerged portion of the ray.
+  // A near-entry, long underwater sightline used to retain its land lighting.
+  // No extra scene pass: this is evaluated on the visible real geometry.
+  if(waterImmersion<1. && subDepth>0.){
+    float totalRay=distance(cameraPosition,waterWorld);
+    float eyeHeight=max(0.,cameraPosition.y-seaLevel);
+    float waterPath=totalRay*subDepth/max(.001,subDepth+eyeHeight);
+    float optical=opticalDensity*(1.+.45*waterRain+.22*waterSea);
+    vec3 tint=exp(-waterPath*vec3(.26,.058,.029)*optical);
+    float clarity=exp(-waterPath*.066*optical)*(1.-smoothstep(7.,16.,totalRay));
+    vec3 scatter=mix(vec3(.028,.16,.135),vec3(.009,.072,.125),smoothstep(1.,8.,subDepth));
+    scatter*= (.20+.80*waterDay)*(1.-.40*waterRain);
+    vec3 lit=mix(scatter,outgoingLight*tint,clarity);
+    if(totalRay<12. && clarity>.001){
+      vec3 axis=shaftAxis(waterSun);
+      vec2 q=waterWorld.xz+subDepth*axis.xz/axis.y;
+      float daylight=waterDay*(1.-.55*waterRain)*smoothstep(.02,.28,waterSun.y);
+      float caustic=daylight>.001?lightNet(q,waterTime,length(fwidth(q)))*daylight*exp(-subDepth*.20-waterPath*.07):0.;
+      lit+=diffuseColor.rgb*vec3(.22,.26,.18)*caustic*clarity;
+    }
+    float wetFade=smoothstep(.0,.12,subDepth);
+    outgoingLight=mix(outgoingLight,lit,(1.-waterImmersion)*wetFade);
+  }
   if (waterImmersion>.001 && subDepth>.0) {
     vec3 pathToScene=waterWorld-cameraPosition;
     float travel=max(.001,length(pathToScene));

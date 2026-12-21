@@ -1,14 +1,26 @@
 import {Color, Float32BufferAttribute, Vector3} from 'three';
-import {biomeValue,biomes,randomAt,bedVertex,installCoast} from './seabed-field.js';
+import {biomeValue,biomes,randomAt,bedVertex,installCoast,bonfimEcology} from './seabed-field.js';
 
 const colors=biomes.map(b=>new Color(b.color));
 const tint=new Color(), dry=new Color('#eed4a2'), wet=new Color('#ae8555');
-export function sedimentColor(x,z,y,norm,hollow){
+const coastalSand=new Color('#b9a88b'), coastalGravel=new Color('#71695b'), coastalGrass=new Color('#8d9470'), coastalReef=new Color('#90836b');
+const coastalTint=new Color();
+export function sedimentColor(x,z,y,norm,hollow,coastal=undefined){
   const region=biomeValue(x,z);
   if(region<.51)tint.copy(colors[0]).lerp(colors[1],Math.min(1,Math.max(0,(region-.38)/.13)));
   else tint.copy(colors[1]).lerp(colors[2],Math.min(1,(region-.51)/.17));
   tint.lerp(colors[0],Math.max(0,1-Math.hypot(x,z)/22)*.58);
   tint.lerp(colors[2],Math.min(.82,(norm-2)*.9+Math.max(0,-y-12)*.016));
+  if(y<-.85){
+    const eco=coastal===undefined?bonfimEcology(x,z,-y,Math.sqrt(Math.max(0,norm*norm-4))*.5):coastal;
+    if(eco){
+      const w=eco.weights;
+      coastalTint.setRGB(coastalSand.r*w.sand+coastalGravel.r*w.granite+coastalGrass.r*w.meadow+coastalReef.r*w.reef,
+        coastalSand.g*w.sand+coastalGravel.g*w.granite+coastalGrass.g*w.meadow+coastalReef.g*w.reef,
+        coastalSand.b*w.sand+coastalGravel.b*w.granite+coastalGrass.b*w.meadow+coastalReef.b*w.reef);
+      tint.lerp(coastalTint,eco.blend*Math.min(1,(-y-.85)/1.45)*.77*(1-.75*eco.channel));
+    }
+  }
   if(y>-1.2)tint.lerp(wet,Math.min(1,(y+1.2)/1.2)).lerp(dry,Math.min(1,Math.max(0,(y-.015)*5.4)));
   return tint.multiplyScalar((.86+.23*randomAt(x,z,9))/(1+.54*hollow));
 }

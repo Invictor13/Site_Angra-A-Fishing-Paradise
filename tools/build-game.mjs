@@ -25,14 +25,14 @@ const resources={name:'angra-resources',setup(builder){
     if(!existsSync(resolved))return {path:spec,namespace:'robalo-missing'};
   });
   builder.onLoad({filter:/.*/,namespace:'robalo-missing'},()=>({contents:'export default null;',loader:'js'}));
-  builder.onLoad({filter:/\.(glb|bin|jpg|webp)$/},({path})=>{
+  builder.onLoad({filter:/\.(glb|bin|jpg|webp|png)$/},({path})=>{
     const id=relative(process.cwd(),path).split(sep).join('/');
-    const image=/\.(jpg|webp)$/.test(id);
+    const image=/\.(jpg|webp|png)$/.test(id);
     const pack=image?'textures':id.endsWith('igreja-bonfim-modulo.glb')?'island':
       id.includes('/Peixes/')?'fauna':id.includes('/Natureza/')?'natureza':'environment';
     if(!packs.has(pack))packs.set(pack,new Map());
     const raw=readFileSync(path);
-    const data=image?'data:image/'+(id.endsWith('.webp')?'webp':'jpeg')+';base64,'+raw.toString('base64'):
+    const data=image?'data:image/'+(id.endsWith('.webp')?'webp':id.endsWith('.png')?'png':'jpeg')+';base64,'+raw.toString('base64'):
       gzipSync(raw,{level:9}).toString('base64');
     packs.get(pack).set(id,data);
     // On Pages the original image is already a cacheable, compressed file.

@@ -1,7 +1,7 @@
 import {
   Box3, FloatType, DataTexture, DepthTexture, DoubleSide, LinearFilter, Mesh, NearestFilter,
   OrthographicCamera, RedFormat, RGBAFormat, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType,
-  Vector2, Vector4, WebGLRenderTarget,
+  Vector2, Vector3, Vector4, WebGLRenderTarget,
 } from 'three';
 
 const terrainPrefixes = ['Ilha_Costao_Continuo', 'Prainha e fundo raso', 'Ilha | Terra, praia e fundo'];
@@ -40,6 +40,21 @@ function shorelineDistance(heightData, width, height, threshold, metresPerPixel,
       distances[i] = closest;
     }
   }
+  // Smooth the octagonal distance transform in metres, before quantization.
+  // Keep dry cells fixed and preserve the no-surf plateau at the map edge.
+  const tmp=new Float32Array(distances.length);
+  const radius=Math.max(1,Math.round(.62/metresPerPixel));
+  for(const step of [1,width]){
+    const n=step===1?width:height;
+    for(let i=0;i<distances.length;i++){
+      const coord=step===1?i%width:Math.floor(i/width);
+      if(!distances[i]||coord<radius||coord>=n-radius){tmp[i]=distances[i];continue;}
+      let sum=0;
+      for(let j=-radius;j<=radius;j++)sum+=distances[i+j*step]*(radius+1-Math.abs(j));
+      tmp[i]=sum/((radius+1)*(radius+1));
+    }
+    distances.set(tmp);
+  }
   const pixels = reuse?.image.data ?? new Uint8Array(width * height);
   for(let i=0;i<pixels.length;i++)pixels[i]=Math.round(255*distances[i]/limit);
   const texture = reuse ?? new DataTexture(pixels, width, height, RedFormat, UnsignedByteType);
@@ -49,11 +64,62 @@ function shorelineDistance(heightData, width, height, threshold, metresPerPixel,
   return texture;
 }
 
+// Intersect solid triangles with the datum. Keep these out of the beach
+// distance field so a narrow pier cannot generate a circular beach wave.
+export function impactSites(scene,level){
+  const sites=new Map(),vertices=[new Vector3(),new Vector3(),new Vector3()];
+  scene.updateMatrixWorld(true);
+  scene.traverse(o=>{
+    const pier=/P.er.*apoio/i.test(o.name),rock=/Costao_Continuo_Rochas/i.test(o.name);
+    if(!pier&&!rock)return;
+    o.traverse(m=>{
+      if(!m.isMesh)return;
+      const {index,attributes:{position}}=m.geometry;
+      for(let i=0;i<(index?.count??position.count);i+=3){
+        for(let k=0;k<3;k++)vertices[k].fromBufferAttribute(position,index?index.getX(i+k):i+k).applyMatrix4(m.matrixWorld);
+        for(let k=0;k<3;k++){
+          const a=vertices[k],b=vertices[(k+1)%3];
+          if((a.y>level)===(b.y>level))continue;
+          const f=(level-a.y)/(b.y-a.y),x=a.x+(b.x-a.x)*f,z=a.z+(b.z-a.z)*f;
+          const key=pier?o.uuid:Math.round(x/1.6)+','+Math.round(z/1.6);
+          if(!sites.has(key))sites.set(key,{x,z,pier,next:0});
+        }
+      }
+    });
+  });
+  return [...sites.values()];
+}
+
+// Reject buried faces and isolated depressions. Sample a continuous path
+// from the contact towards open water, using the topmost rendered terrain.
+export function exposedImpacts(sites,pixels,w,h,bounds){
+  const result=[];
+  for(const site of sites){
+    let best=0,hit;
+    for(let k=0;k<12;k++){
+      const dx=Math.cos(k*Math.PI/6),dz=Math.sin(k*Math.PI/6);
+      for(const r of [.28,.62,1.15,1.85]){
+        const x=site.x+r*dx,z=site.z+r*dz;
+        const u=Math.floor((x-bounds.x)*w/bounds.z),v=Math.floor((bounds.y-z)*h/bounds.w);
+        if(u<0||v<0||u>=w||v>=h)break;
+        const i=4*(v*w+u);
+        if(!pixels[i+3]||pixels[i+1]>117)break;
+        if(r===1.85&&128-pixels[i+1]>best){
+          best=128-pixels[i+1];
+          hit={...site,dx,dz,x:site.x+dx*.28,z:site.z+dz*.28};
+        }
+      }
+    }
+    if(hit&&best>23)result.push(hit);
+  }
+  return result;
+}
+
 export function bakeCoastMap(renderer, scene, seaLevel) {
   const terrainScene = new Scene();
   const bounds = new Box3();
   const material = new ShaderMaterial({
-    uniforms: { heightRange: { value: new Vector2() } },
+    uniforms: { datum:{value:seaLevel},heightRange: { value: new Vector2() } },
     side: DoubleSide,
     vertexShader: `
       varying float height;
@@ -64,10 +130,11 @@ export function bakeCoastMap(renderer, scene, seaLevel) {
       }
     `,
     fragmentShader: `
+      uniform float datum;
       uniform vec2 heightRange;
       varying float height;
       void main() {
-        gl_FragColor = vec4(clamp((height - heightRange.x) / heightRange.y, 0.0, 1.0), 0.0, 0.0, 1.0);
+        gl_FragColor = vec4(clamp((height - heightRange.x) / heightRange.y, 0.0, 1.0), clamp(.5+(height-datum)*.5,0.,1.), 0.0, 1.0);
       }
     `,
   });
@@ -118,9 +185,23 @@ export function bakeCoastMap(renderer, scene, seaLevel) {
     renderer.setClearAlpha(previousAlpha);
     material.dispose();
   }
-  const waterline = Math.round(255 * (seaLevel - bounds.min.y) / heightRange);
+  const waterline = 128;
+  const area=new Vector4(bounds.min.x,bounds.max.z,width,length);
+  // Retain the authored beach, including the submerged slope, for CPU queries.
+  const floor=new Float32Array(w*h);
+  for(let i=0;i<heightData.length;i+=4){
+    floor[i/4]=!heightData[i+3] ? -Infinity : heightData[i+1]>0 && heightData[i+1]<255
+      ? seaLevel+heightData[i+1]*2/255-1 : bounds.min.y+heightData[i]*heightRange/255;
+    heightData[i]=heightData[i+1];
+  }
+  function coastFloor(x,z){
+    const col=Math.floor((x-area.x)*w/area.z),row=Math.floor((area.y-z)*h/area.w);
+    return col>=0 && row>=0 && col<w && row<h ? floor[row*w+col] : -Infinity;
+  }
   return {
+    coastFloor: { value: coastFloor },
     coastDepth: { value: target.depthTexture },
+    impactSites: { value: exposedImpacts(impactSites(scene,seaLevel),heightData,w,h,area) },
     coastDistance: { value: shorelineDistance(heightData, w, h, waterline, 1 / resolution) },
     coastBounds: { value: new Vector4(bounds.min.x, bounds.max.z, width, length) },
     coastRange: { value: new Vector2(bounds.max.y - camera.near, camera.far - camera.near) },

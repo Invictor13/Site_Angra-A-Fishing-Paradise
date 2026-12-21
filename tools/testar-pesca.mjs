@@ -48,8 +48,8 @@ async function test(){
  assert.equal(practice.state,'cancelled');
  assert(!practice.controlsRod && !gear.line.visible);
  const results=new Set();
- for(let i=0;i<120;i++){
-  let roll=(i+.5)/120;
+ for(let i=0;i<1000;i++){
+  let roll=(i+.5)/1000;
   const s=new FishingSession(()=>{const v=roll;roll=.12;return v;});
   s.rig=rig({bait:3,line:1,reel:1});
   s.begin(cast);

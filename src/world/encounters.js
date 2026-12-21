@@ -262,6 +262,7 @@ export class Encounters{
   }
   // Seed once per loaded tile. Use the collision silhouettes to leave crevices open.
   residents(group){
+    let placedSiri=false;
     const sites=[],rocks=group.userData.rocks??[];
     const ground=(x,z)=>this.relief.groundAt(x,z);
     const {x,z}=group.position;
@@ -292,10 +293,14 @@ export class Encounters{
       if(y<=-1.2&&y>=-6)soft.push('ermitao');
       // Peixe-papagaio raspa alga de rocha e coral: entra nas opções duras.
       const options=hard?['urchin','goia','anemone','crab','urchin','puffer','anemone','papagaio','papagaio']:soft;
-      const name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
+      let name=rock && i%6===0?'goia':options[Math.floor(r(5)*options.length)];
       if(!hard && r(6)>.5)continue;
       if(rocks.some(o=>hypot(o.x-u,o.z-v)<o.reach+.08))continue;
       if(sites.some(s=>hypot(s.x-u,s.z-v)<.54))continue;
+      // Reserve suitable sand for the blue crab even when new species
+      // dilute its odds in the shared soft-bottom list.
+      if(!placedSiri && !rock && y>=-8 && !hard)name='siri';
+      placedSiri ||= name==='siri';
       sites.push({name,x:u,y,z:v,dx,dz,phase:r(1)*6.28,size:.73+.57*r(4)});
     }
     return sites;

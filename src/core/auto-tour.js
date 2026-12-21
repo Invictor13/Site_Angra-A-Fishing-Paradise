@@ -490,6 +490,32 @@ export const tourStations = [
       cam.lookAt(x,y+1.1,z);
     },
   },
+  {
+    id:'oceano-voo',name:'Bonfim · Voo sobre a arrebentação',kind:'Igrejinha',
+    climate:'Temporal',hour:11,sea:1,water:1,ms:12000,
+    pose(cam,t,level){
+      cam.position.set(38*Math.sin(t*.32),level+22+3*t,38*Math.cos(t*.32));
+      cam.lookAt(0,level,5);
+    }
+  },
+  {
+    id:'oceano-costas',name:'Bonfim · Atrás das ondas',kind:'Igrejinha',
+    climate:'Ventania',hour:10,sea:.8,water:1,ms:12000,
+    pose(cam,t,level){
+      cam.position.set(-6+2*Math.sin(t*.45),level+1.45,29);
+      cam.lookAt(-4,level+.45,19);
+    }
+  },
+  {
+    id:'oceano-pier',name:'Bonfim · Impactos no píer',kind:'Igrejinha',
+    climate:'Temporal',hour:10,sea:1,water:1,ms:12000,
+    pose(cam,t,level){
+      const site=this.impactSite;
+      const x=site?.x??18,z=site?.z??24;
+      cam.position.set(x+4,level+2.1,z+4);
+      cam.lookAt(x,level+.45,z);
+    }
+  },
   ...encounterViews,
   tidePoolView,
   ...surfaceViews,
@@ -534,6 +560,57 @@ export const tourStations = [
       cam.lookAt(x-3,y-1.55,z+4);
     }
   },
+  {
+    id:'oceano-continuo',name:'Bonfim — Da superfície ao fundo',kind:'Igrejinha / Bioma',
+    climate:'Limpo',hour:11.4,sea:.12,water:.8,ms:24000,
+    pose(cam,t,seaLevel){
+      const phase=t%24;
+      const dive=ramp(phase,4,10)*(1-ramp(phase,16,22));
+      const x=21+2*dive,z=13+1.2*dive;
+      const y=seaLevel+2.8-4.4*dive;
+      cam.position.set(x,y,z);
+      cam.lookAt(19.4,seaLevel-1.4-1.1*dive,10.6);
+    }
+  },
+  {
+    id:'bonfim-litoral',name:'Bonfim - Costão e recifes renovados',kind:'Bioma',
+    climate:'Limpo',hour:11.4,sea:.12,water:.8,ms:20000,
+    pose(cam,t,seaLevel){
+      const phase=ramp(t%20,0,20);
+      const x=13+24*phase,z=-28+7*phase;
+      const floor=bedHeight(x,z);
+      const y=Math.min(-.48,floor+1.85);
+      cam.position.set(x,seaLevel+y,z);
+      const turn=ramp(phase,.24,.42);
+      const focusX=x-2+5.5*turn,focusZ=z+3-4.5*turn;
+      cam.lookAt(focusX,seaLevel+Math.min(-.65,bedHeight(focusX,focusZ)+.48),focusZ);
+    }
+  },
+  {
+    id:'bonfim-optica',name:'Bonfim - Transparência e horizonte',kind:'Igrejinha / Bioma',
+    climate:'Limpo',hour:11.4,sea:.12,water:.8,ms:22000,
+    pose(cam,t,seaLevel){
+      const phase=t%22;
+      const lift=ramp(phase,4,10)*(1-ramp(phase,14,20));
+      const x=21,z=13,y=seaLevel+2.8;
+      const pitch=1.01-.995*lift;
+      const heading=-.59+.82*lift;
+      cam.position.set(x,y,z);
+      cam.lookAt(x+Math.cos(heading)*Math.cos(pitch)*30,y-Math.sin(pitch)*30,z+Math.sin(heading)*Math.cos(pitch)*30);
+    }
+  },
+  ...[
+    {id:'bonfim-bioma-costao',name:'Bonfim - Costão renovado',x:23,z:10,dx:2,dz:-2,lookX:4,lookZ:-3},
+    {id:'bonfim-bioma-pradaria',name:'Bonfim - Pradaria costeira',x:-25,z:24,dx:-1,dz:3,lookX:-4,lookZ:1},
+    {id:'bonfim-bioma-recife',name:'Bonfim - Recife costeiro',x:42,z:-19,dx:2,dz:-1,lookX:5,lookZ:-6},
+  ].map(({id,name,x,z,dx,dz,lookX,lookZ})=>({
+    id,name,kind:'Igrejinha / Bioma',climate:'Limpo',hour:11.4,sea:.12,water:.8,ms:20000,
+    pose(cam,t,seaLevel){
+      const phase=ramp(t%20,0,20),u=x+dx*phase,v=z+dz*phase;
+      cam.position.set(u,seaLevel+Math.min(-.48,bedHeight(u,v)+2.1),v);
+      cam.lookAt(u+lookX,seaLevel+Math.min(-.65,bedHeight(u+lookX,v+lookZ)+.55),v+lookZ);
+    }
+  })),
 ];
 
 // Strictly alternate Igrejinha <-> Mergulho em Bioma in the main menu showcase too (no turtle).
@@ -763,11 +840,13 @@ export class AutoTour {
     this.resetTimer();
     this.index = index;
     this.stationElapsed = 0;
+    this.totals={count:0,cpu:0,calls:0,triangles:0,points:0};
     this.lastFrame = undefined;
     this.samples = [];
     this.gpuSamples = [];
     this.refresh = 0;
     const station = tourStations[index];
+    if(station.id==='oceano-pier') station.impactSite=this.ocean.impacts.find(site=>site.pier);
     if (applyPreset) applyAtmosphere(this.weather, this.ocean, station);
     this.syncControls();
     this.syncHeader();
@@ -811,7 +890,20 @@ export class AutoTour {
     this.gpu = null;
   }
 
+  summary() {
+    const data=summarizeFrames(this.samples);
+    const totals=this.totals;
+    if(!data || !totals.count)return data;
+    for(const key of ['cpu','calls','triangles','points'])data[key]=totals[key]/totals.count;
+    data.gpu=this.gpuSamples.length?this.gpuSamples.reduce((a,b)=>a+b,0)/this.gpuSamples.length:null;
+    return data;
+  }
+
   beginRender() {
+    const info=this.renderer.info;
+    this.savedReset=info.autoReset;
+    info.autoReset=false;
+    info.reset();
     if (!this.timer) return;
     const gl = this.gl;
     if (this.query) {
@@ -846,7 +938,7 @@ export class AutoTour {
 
     const station = tourStations[this.index];
     if (this.autoCycle && this.stationElapsed * 1000 >= station.ms) {
-      const summary = summarizeFrames(this.samples);
+      const summary = this.summary();
       if (summary) this.results.set(station.name, summary);
       const next = (this.index + 1) % tourStations.length;
       if (next === 0 && !this.reportModal.hidden) this.renderReport();
@@ -871,18 +963,28 @@ export class AutoTour {
 
   renderReport() {
     if (!this.reportText) return;
-    const currentSummary = summarizeFrames(this.samples);
+    const currentSummary = this.summary();
     if (currentSummary) this.results.set(tourStations[this.index].name, currentSummary);
     const lines = tourStations.map(s => {
       const data = this.results.get(s.name);
       return data
-        ? `${s.name}: ${data.fps.toFixed(1)} FPS · p95 ${data.p95.toFixed(1)} ms · pico ${data.max.toFixed(1)} ms · >50 ms: ${data.slow}`
+        ? `${s.name}: ${data.fps.toFixed(1)} FPS · p95 ${data.p95.toFixed(1)} ms · pico ${data.max.toFixed(1)} ms · >50 ms: ${data.slow} · CPU ${data.cpu?.toFixed(2)??"—"} ms · GPU ${data.gpu?.toFixed(2)??"—"} ms · ${Math.round(data.calls??0)} draws · ${Math.round(data.triangles??0)} tri · ${Math.round(data.points??0)} pontos enviados`
         : `${s.name}: aguardando medição…`;
     });
     this.reportText.textContent = lines.join('\n');
   }
 
-  report(now) {
+  report(now,cpuStart) {
+    const info=this.renderer.info;
+    info.autoReset=this.savedReset;
+    if(this.stationElapsed>.6 && cpuStart){
+      const totals=this.totals;
+      totals.count++;
+      totals.cpu+=performance.now()-cpuStart;
+      totals.calls+=info.render.calls;
+      totals.triangles+=info.render.triangles;
+      totals.points+=info.render.points;
+    }
     if (this.running) {
       this.gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       this.running = false;

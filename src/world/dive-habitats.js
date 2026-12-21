@@ -1,11 +1,11 @@
 import { photoFish } from './reef-fish.js';
-import { Mesh, Vector3 } from 'three';
+import { Group, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import asset from '../../modelos/Ambientes/recifes-bonfim/recifes-bonfim.glb';
 import previousReef from '../../modelos/Ambientes/recife-referencia/3-Fases no Blender/recife-fase-luz.glb';
 import { reefChannel } from './reef-channel.js';
 import { IslandCollision } from './collision.js';
 import { islandScale, offshoreSite } from './seabed-field.js';
+import { coastalShelter } from './coastal-reef.js';
 
 export const sites = [
   { id: 'Prainha', name: 'Prainha da Bonfim', x: 7.2, z: -6.2, radius: 7.5, fish: 'Parati' },
@@ -31,20 +31,14 @@ export class DiveHabitats {
   }
 
   async load() {
-    const { scene } = await new GLTFLoader().parseAsync(asset.buffer, '');
-    const shelter = scene.getObjectByName('Habitat_Costao');
-    shelter.position.set(4.9, .35, -3.8);
-    scene.getObjectByName('Habitat_Prainha').position.y = .38;
+    const scene=new Group();scene.name='Recifes costeiros Bonfim';
+    const shelter=coastalShelter(sites.find(site=>site.id==='Costao'));
     const spotted=photoFish(this.underwater,6,'Fauna_GaroupaPintada',true);
     const grouper=new Mesh(spotted.geometry,spotted.material);
     grouper.geometry.scale(1.7,1.7,1.7);
     for (const site of sites) {
-      const group = scene.getObjectByName('Habitat_' + site.id);
-      // The shallow plantings are now rooted on the live beach grid.
-      // Keep the authored rocky shelter and its encrusting life.
-      if(site.id!=='Costao')group.clear();
-      group.position.multiplyScalar(islandScale);
-      group.scale.multiplyScalar(islandScale);
+      const group=site.id==='Costao'?shelter.group:new Group();
+      group.name='Habitat_'+site.id;scene.add(group);
       const fish = [];
       if (site.id !== 'Estacas') {
         for (let i = 0; i < (site.id === 'Costao' ? 2 : 5); i++) {
@@ -60,9 +54,8 @@ export class DiveHabitats {
     scene.visible = false;
     this.scene.add(scene);
     scene.updateMatrixWorld(true);
-    const rock = shelter.children.find(object => object.name.startsWith('Abrigo'));
-    if (rock) {
-      this.rockCollision = new IslandCollision(rock);
+    if (shelter.rocks.children.length) {
+      this.rockCollision = new IslandCollision(shelter.rocks);
       this.rockCollision.enabled = false;
       this.collision.islands.push(this.rockCollision);
     }
@@ -112,6 +105,8 @@ export class DiveHabitats {
 
   update(camera, time, rainy, daylight) {
     const underwater = this.underwater.ocean.uniforms.immersed.value > .42;
+    const surfaceView=(this.underwater.ocean.uniforms.surfaceVisibility?.value??0)>.015;
+    const visible=underwater||surfaceView;
     const referenceDistance = Math.hypot(camera.position.x - referenceReef.x, camera.position.z - referenceReef.z);
     const nearReference = referenceDistance < 47;
     if (underwater && nearReference && !this.reference && !this.loadingReference) {
@@ -120,7 +115,7 @@ export class DiveHabitats {
     }
     if (this.reference) {
       const showOriginal = !!this.original && this.underwater.reef.reefStrength.value === 0;
-      this.reference.visible = underwater && nearReference && !showOriginal;
+      this.reference.visible = visible && referenceDistance<(underwater?47:24) && !showOriginal;
       if (this.original) this.original.visible = underwater && nearReference && showOriginal;
       for (const collider of this.referenceCollisions) collider.enabled = this.reference.visible;
     }
@@ -129,25 +124,28 @@ export class DiveHabitats {
       this.loading = true;
       this.load().catch(error => console.warn('Não foi possível carregar os recifes da Bonfim.', error));
     }
-    if (this.model) this.model.visible = underwater && nearBonfim;
-    if (this.rockCollision) this.rockCollision.enabled = underwater && nearBonfim;
-    if (!underwater) return;
+    if (this.model) this.model.visible = visible && nearBonfim;
+    if (this.rockCollision) this.rockCollision.enabled = visible && nearBonfim;
     for (const { site, group, fish } of this.groups) {
       const distance = Math.hypot(camera.position.x - site.x, camera.position.z - site.z);
-      group.visible = distance < 23;
+      group.visible = visible && distance < (underwater?23:18);
       for (const [i, mesh] of fish.entries()) {
-        mesh.visible = group.visible && distance < 17;
+        mesh.visible = group.visible && distance < (underwater?17:13);
         if (!mesh.visible) continue;
         const phase = time * (.58 - rainy * .19) + i * 1.43;
         const radius = site.id === 'Costao' ? .85 : 1.25 + daylight * .52;
         const x = site.x + Math.cos(phase) * radius;
         const z = site.z + Math.sin(phase) * radius * .83;
+        const ocean=this.underwater.ocean;
+        const floor=ocean.uniforms.coastFloor?.value?.(x,z)??-Infinity;
+        if(floor>ocean.seaLevel-.78){mesh.visible=false;continue;}
         this.probe.set(x, -.65, z);
-        const ground = this.collision.ground(this.probe, 0, 5) ?? -2.3;
+        const ground = Math.max(floor,this.collision.ground(this.probe, 0, 5) ?? -2.3);
         mesh.position.set(x, Math.min(-.39, ground + .43 + Math.sin(phase * 2) * .12), z);
         mesh.rotation.y = Math.atan2(-Math.sin(phase), Math.cos(phase) * .83);
       }
     }
+    if(!underwater)return;
     if (this.reference?.visible && referenceDistance < 8) return referenceReef;
     return this.groups.find(({ site }) => Math.hypot(camera.position.x - site.x, camera.position.z - site.z) < 3.8)?.site;
   }
