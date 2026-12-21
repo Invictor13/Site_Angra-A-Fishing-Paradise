@@ -8,6 +8,40 @@ import asset from '../../modelos/Personagens/Protagonista/protagonista-jogo.glb'
 // every pose/aim lookup missed silently. Normalize both sides to one key.
 const jointKey = name => name.replace(/[\s\[\].:\/]/g, '');
 
+// GLTFLoader rewrites node names at load time ('Camisa • gola' arrives as
+// 'Camisa_•_gola', 'Coxa.L' as 'CoxaL'), so mesh-name tests must compare a
+// punctuation-free form — comparing the raw Blender names silently never
+// matches (this is why the collar test collected nothing).
+const nameKey = name => name.replace(/[\s\[\].:\/_•]/g, '');
+
+const X_AXIS = new Vector3(1, 0, 0);
+const Z_AXIS = new Vector3(0, 0, 1);
+
+// Procedural finger grips. The old body's finger choreography reaches the
+// protagonist only as bone directions (copyDirection/aim), and a direction
+// copy carries no roll around the finger, so the fingers landed stiff,
+// splayed and clipping through the compass case and the rod. These profiles
+// pose every finger joint directly from rest, per tool and per hand:
+// curl = flexion of segments 1..3, mult = per-finger weight
+// (index, middle, ring, pinky), thumb = flexion of segments 1..2,
+// thumbZ = opposition swing of the thumb base.
+const GRIP_PROFILES = {
+  // Rod, handle hand: full wrap around the cork grip.
+  wrap: { curl: [1.02, 1.28, .88], mult: [.94, 1, 1.04, 1.08], thumb: [.62, .50], thumbZ: .34 },
+  // Rod, reel hand: fingers pinch the crank knob, pinky looser.
+  reel: { curl: [1.12, 1.22, .78], mult: [1.05, 1, .85, .72], thumb: [.66, .52], thumbZ: .38 },
+  // Compass / map: flat cradle underneath, thumb resting along the side of
+  // the case, never curled over the dial.
+  cradle: { curl: [.60, .70, .48], mult: [.90, 1, 1.05, 1.10], thumb: [.16, .12], thumbZ: .42 },
+  // Camera: both hands hold the sides of the body.
+  hold: { curl: [.82, .95, .62], mult: [.95, 1, 1.03, 1.05], thumb: [.48, .38], thumbZ: .30 },
+  // Tiller: loose wrap on the handle.
+  tiller: { curl: [.90, 1.05, .70], mult: [.95, 1, 1.03, 1.05], thumb: [.55, .45], thumbZ: .32 },
+  // Empty hands: a soft natural curl, never stiff straight fingers.
+  relaxed: { curl: [.30, .38, .27], mult: [.92, 1, 1.04, 1.08], thumb: [.30, .24], thumbZ: .16 },
+};
+const GRIP_FINGERS = [['Indicador', 0], ['Medio', 1], ['Anelar', 2], ['Minimo', 3]];
+
 export async function loadProtagonist(scene, camera, collision) {
   const root = new Group();
   const { scene: model } = await new GLTFLoader().parseAsync(asset.buffer, '');
@@ -32,6 +66,7 @@ class Protagonist {
     this.rotation = new Quaternion();
     this.joints = new Map();
     this.headMeshes = [];
+    this.swimMeshes = [];
     root.updateMatrixWorld(true);
     model.traverse(node => {
       if (node.isBone) {
@@ -44,9 +79,27 @@ class Protagonist {
       if (node.isMesh) {
         node.frustumCulled = false;
         for (let part = node; part; part = part.parent) {
-          if (part.name === 'Cabeca' || part.name.startsWith('Pescoço') || part.name.startsWith('Camisa • gola')) {
+          const partKey = nameKey(part.name);
+          if (partKey === 'Cabeca' || partKey.startsWith('Pescoço') || partKey.startsWith('Camisagola')) {
             this.headMeshes.push(node);
             break;
+          }
+        }
+        // Trunk, hips, legs, boots and everything worn on the torso: hidden
+        // in first person while swimming, when the pitched body would fill
+        // the bottom of the frame. Arm and hand meshes are kept (the swim
+        // strokes need them), as are the head meshes handled above.
+        if (nameKey(node.name) === 'Camisacorpo' || nameKey(node.name).startsWith('Calça')) {
+          this.swimMeshes.push(node);
+        } else {
+          for (let part = node.parent; part; part = part.parent) {
+            const partKey = nameKey(part.name);
+            if (partKey === 'Cabeca' || partKey.startsWith('Braco') || partKey.startsWith('Antebraco') || partKey.startsWith('Mao')) break;
+            if (partKey === 'Torax' || partKey === 'Pelve' || partKey === 'PeL' || partKey === 'PeR'
+              || partKey.startsWith('Canela') || partKey.startsWith('Coxa')) {
+              this.swimMeshes.push(node);
+              break;
+            }
           }
         }
       }
@@ -57,6 +110,13 @@ class Protagonist {
     this.lowering = 0;
     this.talkUntil = 0;
     this.thirdPerson = false;
+    this.fingerState = new Map();
+    this.armState = new Map();
+    this.qx = new Quaternion();
+    this.qz = new Quaternion();
+    this.breathPhase = 0;
+    this.life = 1;
+    this.seatSettle = false;
     this.posture = 'stand';
     root.visible = false;
   }
@@ -140,6 +200,54 @@ class Protagonist {
     }
   }
 
+  // Sets a joint to rest * Rx(x) * Rz(z), with x/z damped in a persistent
+  // state map so the pose eases in and fully overrides whatever the mirror
+  // or IK pass wrote this frame (those passes reset the bone every frame,
+  // so a plain slerp would never converge).
+  dampedPose(stateMap, name, x, z, rate, dt) {
+    const joint = this.joints.get(jointKey(name));
+    if (!joint) return;
+    const key = jointKey(name);
+    let state = stateMap.get(key);
+    if (!state) {
+      state = { x: 0, z: 0 };
+      stateMap.set(key, state);
+    }
+    const k = 1 - Math.exp(-rate * dt);
+    state.x += (x - state.x) * k;
+    state.z += (z - state.z) * k;
+    this.qx.setFromAxisAngle(X_AXIS, state.x);
+    this.qz.setFromAxisAngle(Z_AXIS, state.z);
+    joint.node.quaternion.copy(joint.rotation).multiply(this.qx).multiply(this.qz);
+  }
+
+  gripProfile(tool, side) {
+    if (this.seatSettle) return GRIP_PROFILES.relaxed;
+    switch (tool) {
+      case 'rod': return side === '.L' ? GRIP_PROFILES.wrap : GRIP_PROFILES.reel;
+      case 'compass': return side === '.R' ? GRIP_PROFILES.cradle : GRIP_PROFILES.relaxed;
+      case 'camera': return GRIP_PROFILES.hold;
+      case 'map': return GRIP_PROFILES.cradle;
+      case 'tiller': return side === '.R' ? GRIP_PROFILES.tiller : GRIP_PROFILES.relaxed;
+      default: return GRIP_PROFILES.relaxed;
+    }
+  }
+
+  applyGrip(source, dt) {
+    const tool = source?.tool ?? '';
+    for (const side of ['.L', '.R']) {
+      const profile = this.gripProfile(tool, side);
+      const s = side === '.R' ? 1 : -1;
+      for (const [finger, fi] of GRIP_FINGERS) {
+        for (let seg = 1; seg <= 3; seg++) {
+          this.dampedPose(this.fingerState, finger + seg + side, profile.curl[seg - 1] * profile.mult[fi], 0, 14, dt);
+        }
+      }
+      this.dampedPose(this.fingerState, 'Polegar1' + side, profile.thumb[0], -s * profile.thumbZ, 14, dt);
+      this.dampedPose(this.fingerState, 'Polegar2' + side, profile.thumb[1], -s * profile.thumbZ * .45, 14, dt);
+    }
+  }
+
   followMotion(source, player, custom, airborne) {
     const swimming = player.swimming && !player.aboard;
     const equipped = ['rod', 'compass', 'camera', 'tiller'].includes(source.tool);
@@ -184,6 +292,10 @@ class Protagonist {
   update(dt, player, active, now, source) {
     this.poseBlend = 1 - Math.exp(-15 * dt);
     this.root.visible = active;
+    // While swimming in first person the pitched trunk and legs swing into
+    // the bottom of the frame; hide them and keep only the stroking arms.
+    const swimFP = !this.thirdPerson && player.swimming && !player.aboard;
+    for (const part of this.swimMeshes) part.visible = !swimFP;
     for (const part of this.headMeshes) part.visible = this.thirdPerson;
     this.root.position.copy(player.feet);
     if (player.swimming) this.root.position.copy(player.eye).y -= .55;
@@ -223,6 +335,14 @@ class Protagonist {
     const stride = airborne || (dip && !crouching) ? 0 : this.stride;
     this.root.position.y -= this.lowering * (1 - this.lieBlend);
     this.root.position.y += .19 * this.lieBlend + Math.abs(wave) * stride * .04;
+    // Procedural breathing: a slow chest cycle (~13 breaths/min) with the
+    // head lagging a beat behind, blended under every state so the figure
+    // never stands frozen. Full at idle, softer while moving or swimming.
+    this.breathPhase += dt * (Math.PI * 2 / 4.6);
+    const lifeTarget = player.swimming && !player.aboard ? .3 : moving ? .45 : player.aboard ? .85 : 1;
+    this.life = MathUtils.damp(this.life, lifeTarget, 4, dt);
+    const breath = Math.sin(this.breathPhase) * this.life;
+    if (!moving) this.root.position.y += breath * .0025;
     this.root.rotation.x = -Math.PI / 2 * this.lieBlend;
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       const step = wave * sign * stride;
@@ -230,11 +350,14 @@ class Protagonist {
       this.pose('Coxa' + side, step - bend);
       this.pose('Canela' + side, Math.max(0, -step) * 1.2 + (sitting ? 1.48 : crouching ? 1.17 : 0));
       this.pose('Pe' + side, crouching ? -.28 : -step * .25);
-      this.pose('Braco' + side, -step * .8 - (sitting ? .28 : 0) - (talk ? .23 : 0));
+      this.pose('Braco' + side, -step * .8 - (sitting ? .28 : 0) - (talk ? .23 : 0) - breath * .022);
       this.pose('Antebraco' + side, .12 + Math.max(0, step) + (running ? .45 : 0) + (talk ? .38 + .22 * Math.sin(now * 7 + sign) : 0));
     }
-    this.pose('Torax', crouching ? -.28 : running ? -.13 : 0);
-    this.pose('Cabeca', (talk ? .06 * Math.sin(now * 9) : 0) + (crouching ? .18 : 0));
+    this.pose('Torax', (crouching ? -.28 : running ? -.13 : 0) + breath * .02);
+    const torax = this.joint('Torax');
+    if (torax) torax.scale.setScalar(1 + breath * .016);
+    this.pose('Cabeca', (talk ? .06 * Math.sin(now * 9) : 0) + (crouching ? .18 : 0) + .016 * Math.sin(this.breathPhase - .55) * this.life);
+    this.pose('Pelve', Math.sin(now * .5) * .012 * this.life, 'z');
     if (airborne) {
       this.root.updateMatrixWorld(true);
       for (const [side, sign] of [['.L', -1], ['.R', 1]]) {
@@ -260,6 +383,21 @@ class Protagonist {
         this.pose('Pe' + side, -s * amp * .5);
       }
     }
+    // Aboard with empty hands, both arms used to go through the mirrored
+    // tiller IK: the free hand inherited the Boat_Sit wrist target with no
+    // roll control and hung twisted like a broken arm. Settle both arms
+    // into a natural seated rest instead — free hand forward onto the
+    // thigh, tiller hand dropped back beside the hip.
+    this.seatSettle = Boolean(player.aboard && source && (source.tool === 'tiller' || source.tool === ''));
+    if (this.seatSettle) {
+      this.dampedPose(this.armState, 'Braco.L', -.34, .10, 10, dt);
+      this.dampedPose(this.armState, 'Antebraco.L', .58, 0, 10, dt);
+      this.dampedPose(this.armState, 'Mao.L', .14, 0, 10, dt);
+      this.dampedPose(this.armState, 'Braco.R', .30, -.10, 10, dt);
+      this.dampedPose(this.armState, 'Antebraco.R', .38, 0, 10, dt);
+      this.dampedPose(this.armState, 'Mao.R', .10, 0, 10, dt);
+    }
+    if (active) this.applyGrip(source, dt);
   }
 
   cameraFor(dt) {
