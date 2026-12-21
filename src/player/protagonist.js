@@ -1,6 +1,12 @@
-import { Group, Matrix4, MathUtils, PropertyBinding, Quaternion, Ray, Vector3 } from 'three';
+import { Group, Matrix4, MathUtils, Quaternion, Ray, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import asset from '../../modelos/Personagens/Protagonista/protagonista-jogo.glb';
+
+// GLB bone names carry dots ('Coxa.L'), but callers use both 'Coxa.L' and
+// 'CoxaL'. The old code keyed the map by the raw name and looked up
+// PropertyBinding.sanitizeNodeName(name), which strips the dot, so nearly
+// every pose/aim lookup missed silently. Normalize both sides to one key.
+const jointKey = name => name.replace(/[\s\[\].:\/]/g, '');
 
 export async function loadProtagonist(scene, camera, collision) {
   const root = new Group();
@@ -29,7 +35,7 @@ class Protagonist {
     root.updateMatrixWorld(true);
     model.traverse(node => {
       if (node.isBone) {
-        this.joints.set(node.name, {
+        this.joints.set(jointKey(node.name), {
           node,
           rotation: node.quaternion.clone(),
         });
@@ -38,7 +44,7 @@ class Protagonist {
       if (node.isMesh) {
         node.frustumCulled = false;
         for (let part = node; part; part = part.parent) {
-          if (part.name === 'Cabeca' || part.name.startsWith('Pescoço')) {
+          if (part.name === 'Cabeca' || part.name.startsWith('Pescoço') || part.name.startsWith('Camisa • gola')) {
             this.headMeshes.push(node);
             break;
           }
@@ -46,6 +52,7 @@ class Protagonist {
       }
     });
     this.phase = 0;
+    this.swimPhase = 0;
     this.stride = 0;
     this.lowering = 0;
     this.talkUntil = 0;
@@ -69,7 +76,7 @@ class Protagonist {
   }
 
   pose(name, angle, axis = 'x') {
-    const joint = this.joints.get(PropertyBinding.sanitizeNodeName(name));
+    const joint = this.joints.get(jointKey(name));
     if (!joint) return;
     this.axis.set(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
     this.rotation.setFromAxisAngle(this.axis, angle);
@@ -78,13 +85,13 @@ class Protagonist {
   }
 
   joint(name) {
-    return this.joints.get(PropertyBinding.sanitizeNodeName(name))?.node;
+    return this.joints.get(jointKey(name))?.node;
   }
 
   aim(name, direction) {
     const bone = this.joint(name);
     if (!bone || direction.lengthSq() < 1e-8) return;
-    bone.quaternion.copy(this.joints.get(bone.name).rotation);
+    bone.quaternion.copy(this.joints.get(jointKey(bone.name)).rotation);
     bone.parent.updateWorldMatrix(true, false);
     this.localDirection.copy(direction).transformDirection(this.parentInverse.copy(bone.parent.matrixWorld).invert());
     this.boneDirection.set(0, 1, 0).applyQuaternion(bone.quaternion);
@@ -238,6 +245,21 @@ class Protagonist {
       }
     }
     if (source && active) this.followMotion(source, player, dip > 0, airborne);
+    if (player.swimming && !player.aboard) {
+      // The protagonist has no swim clip of his own: give him a procedural
+      // flutter kick (opposite phase per leg, driven by swim pace) instead
+      // of depending only on the mirrored body for leg motion.
+      const effort = Math.min(1, player.pace / 2);
+      this.swimPhase += dt * (4.5 + effort * 4);
+      const kick = Math.sin(this.swimPhase);
+      const amp = .30 + .34 * effort;
+      for (const [side, sign] of [['.L', 1], ['.R', -1]]) {
+        const s = kick * sign;
+        this.pose('Coxa' + side, s * amp);
+        this.pose('Canela' + side, Math.max(0, -s) * amp * 1.15 + .12);
+        this.pose('Pe' + side, -s * amp * .5);
+      }
+    }
   }
 
   cameraFor(dt) {
