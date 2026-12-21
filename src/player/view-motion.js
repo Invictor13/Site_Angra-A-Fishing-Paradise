@@ -67,7 +67,7 @@ export class ViewMotion {
     this.bob = MathUtils.damp(this.bob,lift,10,dt);
 
     const horizontal = transfer ? 16 : mode === 'land' ? 25 : 15;
-    const vertical = transfer ? 10 : mode === 'land' ? 17 : 10;
+    const vertical = transfer ? 10 : mode === 'land' ? (player.grounded ? 17 : 30) : 10;
     if (mode === 'boat') {
       // Decay boarding offset relative to the interpolated seat so there is neither lag at speed nor a snap when transfer ends.
       if (this.seatOffset.lengthSq() > 1e-8) {
