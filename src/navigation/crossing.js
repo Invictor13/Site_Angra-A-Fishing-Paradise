@@ -1,5 +1,4 @@
 import {Vector3,MathUtils} from 'three';
-import {portrait} from '../world/ilha-velha-retrato.js';
 
 export function villagePort(markers){
   const f=markers.fishing.clone().sub(markers.spawn).setY(0).normalize();
@@ -9,11 +8,12 @@ export function villagePort(markers){
 }
 
 const ease=(x,a,b)=>MathUtils.smoothstep(x,a,b);
-export function crossing(boat,player,body,camera,weather){
+export function crossing(boat,player,protagonist,camera,weather){
   const banner=document.getElementById('crossing');
   const progress=banner.querySelector('progress');
   const forward=new Vector3(),side=new Vector3(),seat=new Vector3(),aim=new Vector3();
-  let start,from,to,face,heading;
+  const passenger = new Vector3();
+  let start,from,to,heading;
   function begin(index){
     from=boat.ports[1-index];to=boat.ports[index];
     forward.subVectors(to.moor,from.moor).setY(0).normalize();
@@ -23,9 +23,6 @@ export function crossing(boat,player,body,camera,weather){
     boat.aboard=true;
     boat.pose();
     start=null;
-    face??=portrait({skin:0xb77a50},3);
-    body.bones.get('Chest').add(face);
-    for(const fin of body.finsMeshes)fin.visible=false;
     banner.hidden=false;
     banner.querySelector('strong').textContent=to.name==='Bonfim'?'Igrejinha da Bonfim':to.name;
     banner.querySelector('small').textContent=from.name+'  →  '+to.name+'   ·   '+weather.current+'   ·   '+
@@ -61,21 +58,14 @@ export function crossing(boat,player,body,camera,weather){
     boat.pose(dt);
     boat.model.updateMatrixWorld(true);
     seat.set(0,-.46,1.06).applyMatrix4(boat.model.matrixWorld);
-    body.root.visible=true;
     const landing=t<5.6?from.landing:to.landing;
     const step=t<5.6?embark:1-exit;
-    body.root.position.lerpVectors(landing,seat,step);
-    body.root.position.y=MathUtils.lerp(landing.y,seat.y,ease(step,.35,1))
+    passenger.lerpVectors(landing,seat,step);
+    passenger.y=MathUtils.lerp(landing.y,seat.y-.07,ease(step,.35,1))
       +Math.sin(step*Math.PI)*.13;
     const yaw=heading+(boat.yaw-heading)*seated;
-    body.root.rotation.set(boat.model.rotation.x*seated,yaw,boat.model.rotation.z*seated);
     const walk=(1-seated)*ease(t,.1,.45)*(1-ease(t,8.35,8.78));
-    for(const [name,action] of body.actions){
-      const weight=name==='Walk'?walk:name==='Boat_Sit'?seated:name==='Idle_Stand'?1-seated-walk:0;
-      action.enabled=weight>0;
-      action.setEffectiveWeight(weight);
-    }
-    body.mixer.update(dt);
+    protagonist.crossingPose(dt,passenger,boat.model.rotation.x*seated,yaw,boat.model.rotation.z*seated,seated,walk);
     aim.copy(boat.position).setY(boat.model.position.y+.92);
     if(t<3.45){
       camera.position.copy(aim).addScaledVector(side,3.75+t*.55).addScaledVector(forward,3.55-t*1.55);
@@ -89,18 +79,12 @@ export function crossing(boat,player,body,camera,weather){
       camera.position.copy(aim).addScaledVector(forward,-8+arrival*4).addScaledVector(side,2.7-arrival*1.4);
       camera.position.y+=4.7-arrival*3.1;
       aim.addScaledVector(forward,3.5-2.4*arrival);
-      aim.lerp(body.root.position,.48*exit);
+      aim.lerp(passenger,.48*exit);
       aim.y+=1.04*exit;
     }
     camera.lookAt(aim);
     camera.updateMatrixWorld();
     if(t<9.05 || !ready)return false;
-    body.root.visible=false;
-    face.removeFromParent();
-    for(const [name,action] of body.actions){
-      action.enabled=true;
-      action.setEffectiveWeight(body.weights.get(name)??0);
-    }
     boat.moor(to);
     boat.aboard=false;
     boat.pose();

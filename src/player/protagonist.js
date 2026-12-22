@@ -1,50 +1,151 @@
-import { Group, Matrix4, MathUtils, Quaternion, Ray, Vector3 } from 'three';
+import { CatmullRomCurve3, Color, Float32BufferAttribute, Group, MathUtils, MeshLambertMaterial, Quaternion, Ray, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ProtagonistLimb } from './protagonist-rig.js';
+import { Idle_Loop, Idle_Talking_Loop } from './quaternius-motion.js';
 import asset from '../../modelos/Personagens/Protagonista/protagonista-jogo.glb';
+import headAsset from '../../modelos/Personagens/Protagonista/rosto-uv-v4/cabeca.glb';
 
-// GLB bone names carry dots ('Coxa.L'), but callers use both 'Coxa.L' and
-// 'CoxaL'. The old code keyed the map by the raw name and looked up
-// PropertyBinding.sanitizeNodeName(name), which strips the dot, so nearly
-// every pose/aim lookup missed silently. Normalize both sides to one key.
-const jointKey = name => name.replace(/[\s\[\].:\/]/g, '');
+const tau = Math.PI * 2;
+const {clamp, damp, lerp, smoothstep} = MathUtils;
+const shortest = a => Math.atan2(Math.sin(a), Math.cos(a));
+const worldUp = new Vector3(0, 1, 0);
+const facing = new Vector3(), right = new Vector3(), travel = new Vector3();
+const foot = new Vector3(), home = new Vector3(), toes = new Vector3();
+const thigh = new Vector3(), shin = new Vector3(), pole = new Vector3();
+const arm = new Vector3(), forearm = new Vector3(), hand = new Vector3(), back = new Vector3();
+const shoulder = new Vector3(), bodyUp = new Vector3(), chestFront = new Vector3();
+const turnAround = new Quaternion().setFromAxisAngle(worldUp, Math.PI);
+// Only transfer relative chest and head rotations. The rod controls both wrists.
+function applyMotion(track, time, weight, chest, head) {
+  if (weight < .001) return;
+  const frame = time * 30 % (track.length / 6);
+  const a = Math.floor(frame) * 6, b = (a + 6) % track.length;
+  const sample = i => weight * lerp(track[a+i], track[b+i], frame % 1);
+  chest.rotateX(sample(0));
+  chest.rotateY(sample(1));
+  chest.rotateZ(sample(2));
+  head.rotateX(sample(3));
+  head.rotateY(sample(4));
+  head.rotateZ(sample(5));
+}
+const crawl = new CatmullRomCurve3([
+  [-.085,.46,.08], [.035,.39,.19], [.18,.08,.34], [.14,-.25,.23],
+  [.10,-.40,.02], [.21,-.28,-.12], [.27,.03,-.16], [.09,.33,-.08],
+].map(p => new Vector3(...p)), true);
 
-// GLTFLoader rewrites node names at load time ('Camisa • gola' arrives as
-// 'Camisa_•_gola', 'Coxa.L' as 'CoxaL'), so mesh-name tests must compare a
-// punctuation-free form — comparing the raw Blender names silently never
-// matches (this is why the collar test collected nothing).
-const nameKey = name => name.replace(/[\s\[\].:\/_•]/g, '');
+// Trimmed mean of forehead and both cheeks in the approved V4 albedo.
+const skinTone = new Color(0xf19350);
 
-const X_AXIS = new Vector3(1, 0, 0);
-const Z_AXIS = new Vector3(0, 0, 1);
+function matchSkin(model) {
+  const bodyBase = new Color(.715694, .346700, .165133);
+  const neckBase = new Color(0xef9454);
+  // The face atlas already contains soft shading. Compensate for the
+  // brighter response of the exposed, uniformly coloured skin in daylight.
+  const limbs = skinTone.clone().multiply(new Color(.72, .61, .65));
+  const neck = skinTone.clone().multiply(new Color(.84, .75, .79));
+  model.traverse(part => {
+    if (!part.isSkinnedMesh) return;
+    const { material, geometry } = part;
+    if (material.name === 'pele' && part.name.startsWith('Pele')) {
+      // Multiply in linear space, keeping the original vertex shading.
+      material.color.setRGB(limbs.r / bodyBase.r, limbs.g / bodyBase.g, limbs.b / bodyBase.b);
+      material.roughness = .8;
+      if (part.name.includes('perna')) {
+        // Soften the bright instep against the shaded ankle, retaining detail.
+        const { color, position, normal } = geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+          const height = position.getY(i);
+          const ankle = smoothstep(height, .035, .09) * (1 - smoothstep(height, .12, .19));
+          const instep = smoothstep(normal.getY(i), .03, .65);
+          const factor = lerp(.73, 1, smoothstep(height, .075, .16))
+            * (1 + ankle * lerp(.32, -.59, instep));
+          color.setXYZ(i, color.getX(i)*factor, color.getY(i)*factor, color.getZ(i)*factor);
+        }
+      }
+    } else if (material.name === 'Rosto') {
+      // White leaves the shared atlas untouched from the jaw upwards.
+      const position = geometry.getAttribute('position');
+      const tint = new Float32BufferAttribute(new Float32Array(position.count * 3), 3);
+      for (let i = 0; i < position.count; i++) {
+        const fade = smoothstep(position.getY(i), 1.405, 1.478);
+        tint.setXYZ(i, lerp(neck.r / neckBase.r, 1, fade),
+          lerp(neck.g / neckBase.g, 1, fade), lerp(neck.b / neckBase.b, 1, fade));
+      }
+      geometry.setAttribute('color', tint);
+      material.vertexColors = true;
+    }
+  });
+}
 
-// Procedural finger grips. The old body's finger choreography reaches the
-// protagonist only as bone directions (copyDirection/aim), and a direction
-// copy carries no roll around the finger, so the fingers landed stiff,
-// splayed and clipping through the compass case and the rod. These profiles
-// pose every finger joint directly from rest, per tool and per hand:
-// curl = flexion of segments 1..3, mult = per-finger weight
-// (index, middle, ring, pinky), thumb = flexion of segments 1..2,
-// thumbZ = opposition swing of the thumb base.
-const GRIP_PROFILES = {
-  // Rod, handle hand: full wrap around the cork grip.
-  wrap: { curl: [1.02, 1.28, .88], mult: [.94, 1, 1.04, 1.08], thumb: [.62, .50], thumbZ: .34 },
-  // Rod, reel hand: fingers pinch the crank knob, pinky looser.
-  reel: { curl: [1.12, 1.22, .78], mult: [1.05, 1, .85, .72], thumb: [.66, .52], thumbZ: .38 },
-  // Compass / map: flat cradle underneath, thumb resting along the side of
-  // the case, never curled over the dial.
-  cradle: { curl: [.60, .70, .48], mult: [.90, 1, 1.05, 1.10], thumb: [.16, .12], thumbZ: .42 },
-  // Camera: both hands hold the sides of the body.
-  hold: { curl: [.82, .95, .62], mult: [.95, 1, 1.03, 1.05], thumb: [.48, .38], thumbZ: .30 },
-  // Tiller: loose wrap on the handle.
-  tiller: { curl: [.90, 1.05, .70], mult: [.95, 1, 1.03, 1.05], thumb: [.55, .45], thumbZ: .32 },
-  // Empty hands: a soft natural curl, never stiff straight fingers.
-  relaxed: { curl: [.30, .38, .27], mult: [.92, 1, 1.04, 1.08], thumb: [.30, .24], thumbZ: .16 },
-};
-const GRIP_FINGERS = [['Indicador', 0], ['Medio', 1], ['Anelar', 2], ['Minimo', 3]];
+function attachVictorHead(model, head) {
+  const previous = [];
+  model.traverse(part => {
+    if (part.isSkinnedMesh && /^(Rosto|Orelha)/.test(part.name)) previous.push(part);
+  });
+  const { parent, skeleton, bindMatrix } = previous[0];
+  const skull = skeleton.bones.findIndex(b => b.name === 'Cabeca');
+  const chest = skeleton.bones.findIndex(b => b.name === 'Torax');
+  if (skull < 0 || chest < 0) throw new Error('Juntas da cabeça ausentes');
+  head.traverse(part => {
+    if (!part.isMesh) return;
+    const { geometry, material } = part;
+    // The body's mirrored root reverses front-face selection, while its
+    // inverse bind matrices already cancel the mirror on skinned positions.
+    const index = geometry.index;
+    for (let i = 0; i < index.count; i += 3) {
+      const second = index.getX(i+1);
+      index.setX(i+1, index.getX(i+2));
+      index.setX(i+2, second);
+    }
+    const position = geometry.getAttribute('position');
+    const normal = geometry.getAttribute('normal');
+    const n = new Vector3();
+    const indices = new Uint16Array(position.count * 4);
+    const weights = new Float32Array(indices.length);
+    // Keep the base of the neck inside the collar when the head turns.
+    for (let i = 0; i < position.count; ++i) {
+      const y = position.getY(i);
+      const blend = MathUtils.smoothstep(y, 1.425, 1.54);
+      // Shorten the exposed neck while leaving its lower rim under the shirt.
+      const rise = MathUtils.smoothstep(y, 1.375, 1.525);
+      position.setY(i, y - .036 * rise);
+      if (y < 1.56) {
+        const t = MathUtils.clamp((y - 1.375) / .15, 0, 1);
+        n.fromBufferAttribute(normal, i);
+        n.y /= 1 - 1.44 * t * (1-t);
+        const jaw = MathUtils.smoothstep(y,1.455,1.51) * (1-MathUtils.smoothstep(y,1.515,1.56));
+        n.y *= 1 - .48 * jaw;
+        n.normalize();
+        normal.setXYZ(i,n.x,n.y,n.z);
+      }
+      indices[4*i] = skull;
+      indices[4*i+1] = chest;
+      weights[4*i] = blend;
+      weights[4*i+1] = 1 - blend;
+    }
+    geometry.setAttribute('skinIndex', new Uint16BufferAttribute(indices, 4));
+    geometry.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
+    // Diffuse hair avoids a hard specular band at grazing angles.
+    const surface = material.name === 'Corte' ? new MeshLambertMaterial({
+      map: material.map, transparent: true, alphaTest: .035, side: material.side,
+    }) : material;
+    const mesh = new SkinnedMesh(geometry, surface);
+    mesh.name = part.name;
+    mesh.morphTargetDictionary = part.morphTargetDictionary;
+    mesh.bind(skeleton, bindMatrix);
+    parent.add(mesh);
+  });
+  for (const part of previous) part.removeFromParent();
+}
 
 export async function loadProtagonist(scene, camera, collision) {
+  const loader = new GLTFLoader();
+  const [{scene: model}, {scene: head}] = await Promise.all(
+    [asset, headAsset].map(data => loader.parseAsync(data.buffer, ''))
+  );
+  attachVictorHead(model, head);
+  matchSkin(model);
   const root = new Group();
-  const { scene: model } = await new GLTFLoader().parseAsync(asset.buffer, '');
   root.add(model);
   scene.add(root);
   return new Protagonist(root, model, camera, collision);
@@ -54,363 +155,404 @@ class Protagonist {
   constructor(root, model, camera, collision) {
     this.root = root;
     this.camera = camera;
-    this.view = camera.clone();
+    this.view = camera.clone(false);
     this.collision = collision;
     this.ray = new Ray();
     this.boom = new Vector3();
-    this.axis = new Vector3();
-    this.up = new Vector3(0, 1, 0);
-    for (const name of ['direction', 'origin', 'localDirection', 'boneDirection', 'shoulder', 'elbow', 'wrist', 'reach']) this[name] = new Vector3();
-    this.parentInverse = new Matrix4();
-    this.targetRotation = new Quaternion();
-    this.rotation = new Quaternion();
-    this.joints = new Map();
+    this.lastFeet = new Vector3();
+    this.travel = new Vector3();
     this.headMeshes = [];
     this.swimMeshes = [];
-    root.updateMatrixWorld(true);
-    model.traverse(node => {
-      if (node.isBone) {
-        this.joints.set(jointKey(node.name), {
-          node,
-          rotation: node.quaternion.clone(),
-        });
-      }
-      if (node.morphTargetDictionary?.Fala !== undefined) this.mouth = node;
-      if (node.isMesh) {
-        node.frustumCulled = false;
-        for (let part = node; part; part = part.parent) {
-          const partKey = nameKey(part.name);
-          if (partKey === 'Cabeca' || partKey.startsWith('Pescoço') || partKey.startsWith('Camisagola')) {
-            this.headMeshes.push(node);
-            break;
-          }
-        }
-        // Trunk, hips, legs, boots and everything worn on the torso: hidden
-        // in first person while swimming, when the pitched body would fill
-        // the bottom of the frame. Arm and hand meshes are kept (the swim
-        // strokes need them), as are the head meshes handled above.
-        if (nameKey(node.name) === 'Camisacorpo' || nameKey(node.name).startsWith('Calça')) {
-          this.swimMeshes.push(node);
-        } else {
-          for (let part = node.parent; part; part = part.parent) {
-            const partKey = nameKey(part.name);
-            if (partKey === 'Cabeca' || partKey.startsWith('Braco') || partKey.startsWith('Antebraco') || partKey.startsWith('Mao')) break;
-            if (partKey === 'Torax' || partKey === 'Pelve' || partKey === 'PeL' || partKey === 'PeR'
-              || partKey.startsWith('Canela') || partKey.startsWith('Coxa')) {
-              this.swimMeshes.push(node);
-              break;
-            }
-          }
-        }
-      }
+    this.mouthParts = [];
+    this.eyeParts = [];
+    this.bagParts = [];
+    this.nextBlink = 2;
+    this.nextGlance = 1;
+    this.gaze = 0;
+    this.gazeTarget = 0;
+    this.joints = new Map();
+    model.traverse(part => {
+      if (part.isBone) this.joints.set(part.name, part);
+      if (part.morphTargetDictionary?.Fala !== undefined) this.mouthParts.push(part);
+      if (part.morphTargetDictionary?.Balanco !== undefined) this.bagParts.push(part);
+      if (part.morphTargetDictionary?.Piscar !== undefined) this.eyeParts.push(part);
+      if (!part.isMesh) return;
+      part.frustumCulled = false;
+      let parent = part;
+      while (parent && !parent.isBone) parent = parent.parent;
+      if (parent?.name === 'Cabeca' || /^(Pescoço|Camisa_•_gola|Rosto|Cabelo_•_|Orelha)/.test(part.name)) this.headMeshes.push(part);
+      else if (!/^(Pele_•_braço|Camisa_•_(?:manga|dobra))/.test(part.name)) this.swimMeshes.push(part);
     });
-    this.phase = 0;
+    root.updateMatrixWorld(true);
+    this.limbs = ['L', 'R'].map(s => new ProtagonistLimb(model, s));
+    this.torsoRest = this.joint('Torax').quaternion.clone();
+    this.headRest = this.joint('Cabeca').quaternion.clone();
+    this.transitions = [...this.joints.values()].map(bone => ({
+      bone, from: new Quaternion(), arm: /^(Braco|Antebraco|Mao|Indicador|Medio|Anelar|Minimo|Polegar)/.test(bone.name),
+    }));
+    this.gait = 0;
     this.swimPhase = 0;
-    this.stride = 0;
+    this.swimEffort = 0;
+    this.breathPhase = 0;
+    this.motionTime = this.idleWeight = this.speechWeight = 0;
+    this.speed = 0;
+    this.reachDrop = 0;
+    this.headTurn = 0;
     this.lowering = 0;
+    this.landing = 0;
+    this.lieBlend = 0;
     this.talkUntil = 0;
     this.thirdPerson = false;
-    this.fingerState = new Map();
-    this.armState = new Map();
-    this.qx = new Quaternion();
-    this.qz = new Quaternion();
-    this.breathPhase = 0;
-    this.life = 1;
-    this.seatSettle = false;
     this.posture = 'stand';
     root.visible = false;
   }
 
+  joint(name) { return this.joints.get(name.replace('.', '')); }
+
   controls(commands, movement, player, locked) {
     if (commands.view) this.thirdPerson = !this.thirdPerson;
-    if (locked || player.aboard || player.swimming || !player.grounded) {
+    const moving = Math.abs(movement.forward) + Math.abs(movement.strafe) > .08;
+    if (locked || player.aboard || player.swimming || !player.grounded || commands.jump) {
       this.posture = 'stand';
+      movement.crouch = false;
       return;
     }
-    const moving = Math.abs(movement.forward) + Math.abs(movement.strafe) > .08;
-    if (commands.jump || (moving && ['sit', 'lie'].includes(this.posture))) this.posture = 'stand';
+    if (moving && (this.posture === 'sit' || this.posture === 'lie')) this.posture = 'stand';
     for (const pose of ['crouch', 'sit', 'lie']) {
       if (commands[pose]) this.posture = this.posture === pose ? 'stand' : pose;
     }
-    movement.crouch = this.posture === 'crouch';
+    if (movement.crouch && this.posture !== 'crouch') this.posture = 'stand';
+    movement.crouch ||= this.posture === 'crouch';
+    movement.resting = this.posture === 'sit' || this.posture === 'lie' ? this.posture : '';
   }
 
-  pose(name, angle, axis = 'x') {
-    const joint = this.joints.get(jointKey(name));
-    if (!joint) return;
-    this.axis.set(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
-    this.rotation.setFromAxisAngle(this.axis, angle);
-    this.targetRotation.copy(joint.rotation).multiply(this.rotation);
-    joint.node.quaternion.slerp(this.targetRotation, this.poseBlend);
+  visibility(active, external, swimming) {
+    this.root.visible = active;
+    for (const part of this.headMeshes) part.visible = external;
+    for (const part of this.swimMeshes) part.visible = external || !swimming;
   }
 
-  joint(name) {
-    return this.joints.get(jointKey(name))?.node;
+  // Anatomical right, up the spine, and out of the chest. The GLB faces +Z.
+  direction(out, r, u, f) {
+    return out.set(-r, u, f).applyQuaternion(this.root.quaternion);
   }
 
-  aim(name, direction) {
-    const bone = this.joint(name);
-    if (!bone || direction.lengthSq() < 1e-8) return;
-    bone.quaternion.copy(this.joints.get(jointKey(bone.name)).rotation);
-    bone.parent.updateWorldMatrix(true, false);
-    this.localDirection.copy(direction).transformDirection(this.parentInverse.copy(bone.parent.matrixWorld).invert());
-    this.boneDirection.set(0, 1, 0).applyQuaternion(bone.quaternion);
-    this.rotation.setFromUnitVectors(this.boneDirection, this.localDirection);
-    bone.quaternion.premultiply(this.rotation);
-    bone.updateWorldMatrix(false, true);
+  upperBodyLean(pitch, roll, headPitch, headTurn) {
+    const chest = this.joint('Torax'), head = this.joint('Cabeca');
+    chest.quaternion.copy(this.torsoRest);
+    chest.rotateX(pitch);
+    chest.rotateZ(roll);
+    head.quaternion.copy(this.headRest);
+    head.rotateX(headPitch);
+    head.rotateY(headTurn);
   }
 
-  copyDirection(source, from, to, target, align) {
-    const start = source.bones.get(from);
-    const end = source.bones.get(to);
-    if (!start || !end) return;
-    end.getWorldPosition(this.direction).sub(start.getWorldPosition(this.origin));
-    this.direction.applyAxisAngle(this.up, align);
-    this.aim(target, this.direction);
-  }
-
-  holdTool(source, side) {
-    const shoulder = this.joint('Braco' + side);
-    const elbow = this.joint('Antebraco' + side);
-    const wrist = this.joint('Mao' + side);
-    const oldElbow = source.bones.get('Forearm_' + side[1]);
-    const oldWrist = source.bones.get('Hand_' + side[1]);
-    if (!shoulder || !elbow || !wrist || !oldElbow || !oldWrist) return;
-    shoulder.getWorldPosition(this.shoulder);
-    oldWrist.getWorldPosition(this.wrist);
-    oldElbow.getWorldPosition(this.elbow);
-    const a = elbow.position.length(), b = wrist.position.length();
-    this.reach.subVectors(this.wrist, this.shoulder);
-    const distance = MathUtils.clamp(this.reach.length(), Math.abs(a - b) + .005, a + b - .004);
-    this.reach.normalize();
-    this.elbow.sub(this.shoulder).addScaledVector(this.reach, -this.elbow.dot(this.reach));
-    if (this.elbow.lengthSq() < 1e-6) this.elbow.set(0, -1, 0);
-    this.elbow.normalize();
-    const offset = (a*a + distance*distance - b*b) / (2*distance);
-    this.elbow.multiplyScalar(Math.sqrt(Math.max(0, a*a - offset*offset))).addScaledVector(this.reach, offset);
-    this.aim('Braco' + side, this.elbow);
-    this.direction.copy(this.reach).multiplyScalar(distance).sub(this.elbow);
-    this.aim('Antebraco' + side, this.direction);
-    this.copyDirection(source, 'Hand_' + side[1], 'Middle1_' + side[1], 'Mao' + side, 0);
-    for (const [from, to, count] of [['Index','Indicador',3], ['Middle','Medio',3], ['Ring','Anelar',3], ['Pinky','Minimo',3], ['Thumb','Polegar',2]]) {
-      for (let i = 1; i <= count; i++) {
-        if (i < count) this.copyDirection(source, from+i+'_'+side[1], from+(i+1)+'_'+side[1], to+i+side, 0);
-        else this.pose(to+i+side, .24);
+  planFoot(limb, stride, lateral, running, crouching, dt) {
+    const phase = (this.gait + (limb.sign > 0 ? .5 : 0)) % 1;
+    const stance = running ? .48 : .59;
+    const width = .118 + lateral * .073;
+    home.copy(this.lastFeet).addScaledVector(right, width * limb.sign);
+    const floor = this.lastFeet.y;
+    home.y += .13;
+    if (!limb.onGround) {
+      limb.anchor.copy(home);
+      limb.takeoff.copy(home);
+      limb.planted = true;
+      limb.onGround = true;
+      limb.soleHeading = this.heading;
+    }
+    const moving = this.speed > .09;
+    let roll = 0;
+    if (!moving) {
+      foot.copy(limb.anchor);
+      if (!this.turnFoot && (!limb.planted || foot.distanceToSquared(home) > .085 ** 2 ||
+          Math.abs(shortest(this.heading - limb.soleHeading)) > .55)) {
+        this.turnFoot = limb;
+        this.turnTime = 0;
+        limb.takeoff.copy(foot);
       }
-    }
-  }
-
-  // Sets a joint to rest * Rx(x) * Rz(z), with x/z damped in a persistent
-  // state map so the pose eases in and fully overrides whatever the mirror
-  // or IK pass wrote this frame (those passes reset the bone every frame,
-  // so a plain slerp would never converge).
-  dampedPose(stateMap, name, x, z, rate, dt) {
-    const joint = this.joints.get(jointKey(name));
-    if (!joint) return;
-    const key = jointKey(name);
-    let state = stateMap.get(key);
-    if (!state) {
-      state = { x: 0, z: 0 };
-      stateMap.set(key, state);
-    }
-    const k = 1 - Math.exp(-rate * dt);
-    state.x += (x - state.x) * k;
-    state.z += (z - state.z) * k;
-    this.qx.setFromAxisAngle(X_AXIS, state.x);
-    this.qz.setFromAxisAngle(Z_AXIS, state.z);
-    joint.node.quaternion.copy(joint.rotation).multiply(this.qx).multiply(this.qz);
-  }
-
-  gripProfile(tool, side) {
-    if (this.seatSettle) return GRIP_PROFILES.relaxed;
-    switch (tool) {
-      case 'rod': return side === '.L' ? GRIP_PROFILES.wrap : GRIP_PROFILES.reel;
-      case 'compass': return side === '.R' ? GRIP_PROFILES.cradle : GRIP_PROFILES.relaxed;
-      case 'camera': return GRIP_PROFILES.hold;
-      case 'map': return GRIP_PROFILES.cradle;
-      case 'tiller': return side === '.R' ? GRIP_PROFILES.tiller : GRIP_PROFILES.relaxed;
-      default: return GRIP_PROFILES.relaxed;
-    }
-  }
-
-  applyGrip(source, dt) {
-    const tool = source?.tool ?? '';
-    for (const side of ['.L', '.R']) {
-      const profile = this.gripProfile(tool, side);
-      const s = side === '.R' ? 1 : -1;
-      for (const [finger, fi] of GRIP_FINGERS) {
-        for (let seg = 1; seg <= 3; seg++) {
-          this.dampedPose(this.fingerState, finger + seg + side, profile.curl[seg - 1] * profile.mult[fi], 0, 14, dt);
-        }
+      if (this.turnFoot === limb) {
+        this.turnTime = Math.min(1, this.turnTime + dt / .25);
+        foot.lerpVectors(limb.takeoff, home, smoothstep(this.turnTime,0,1));
+        foot.y += .032 * Math.sin(Math.PI * this.turnTime);
+        limb.anchor.copy(foot);
+        limb.planted = this.turnTime === 1;
+        limb.soleHeading += shortest(this.heading - limb.soleHeading) * (1 - Math.exp(-18 * dt));
+        if (limb.planted) this.turnFoot = null;
       }
-      this.dampedPose(this.fingerState, 'Polegar1' + side, profile.thumb[0], -s * profile.thumbZ, 14, dt);
-      this.dampedPose(this.fingerState, 'Polegar2' + side, profile.thumb[1], -s * profile.thumbZ * .45, 14, dt);
+    } else if (phase < stance) {
+      if (!limb.planted) {
+        limb.anchor.y = limb.floor + .13;
+        limb.planted = true;
+      }
+      foot.copy(limb.anchor);
+    } else {
+      const u = (phase - stance) / (1 - stance);
+      if (limb.planted) {
+        limb.takeoff.copy(limb.anchor);
+        // Probe once per step so stairs and uneven ground have a landing.
+        foot.copy(home).addScaledVector(this.travel, stride * (1 - phase + stance * .5));
+        foot.y = floor;
+        limb.floor = this.collision.ground?.(foot, .29, .37) ?? floor;
+        limb.planted = false;
+      }
+      foot.copy(home).addScaledVector(this.travel, stride * (1 - phase + stance * .5));
+      foot.y = limb.floor + .13;
+      const arch = Math.sin(Math.PI * u);
+      foot.lerpVectors(limb.takeoff, foot, u * u * (3 - 2 * u));
+      foot.y += arch * arch * (crouching ? .045 : running ? .115 : lerp(.071,.036,lateral));
+      limb.soleHeading += shortest(this.heading - limb.soleHeading) * (1 - Math.exp(-18 * dt));
+      roll = arch * (.24 - .42 * u) * travel.dot(facing);
+      limb.anchor.copy(foot);
     }
+    limb.toeRoll = roll;
+    limb.leg.upper.bone.getWorldPosition(home);
+    const dx = home.x - foot.x, dz = home.z - foot.z;
+    const reach = limb.leg.a + limb.leg.b - .007;
+    return Math.max(0, home.y - foot.y - Math.sqrt(Math.max(.12, reach * reach - dx * dx - dz * dz)));
   }
 
-  followMotion(source, player, custom, airborne) {
+  landArms(limb, wave, running, crouch, talk, airborne, rising) {
+    const s = limb.sign;
+    const stride = wave * s * smoothstep(this.speed, .03, 1.8);
+    const bend = running ? 1.14 : crouch ? .80 : .38;
+    const idle = airborne ? 0 : (1-smoothstep(this.speed,.02,.45)) * Math.sin(this.breathPhase + .7*s);
+    const swing = airborne ? (rising ? 1.08 : .57) : stride * (running ? .68 : .42) + .043*idle;
+    const gesturing = talk && s > 0;
+    this.direction(arm, s * (airborne ? (rising ? .48 : .87) : .17+.018*idle), -Math.cos(swing), Math.sin(swing));
+    const elbow = .027*idle + swing * .78 + (airborne ? (rising ? 1.10 : .71) : bend) + (gesturing ? .53 + .12 * Math.sin(this.breathPhase * 4) : 0);
+    this.direction(forearm, s * (running ? -.12 : .015), -Math.cos(elbow), Math.sin(elbow));
+    hand.copy(forearm);
+    this.direction(back, s, .04, -.12);
+    limb.armDirections(arm, forearm, hand, back);
+    limb.curl(running ? 'run' : '');
+  }
+
+  swimLimb(limb, tool, source) {
+    const s = limb.sign, effort = this.swimEffort;
+    const kick = this.swimPhase * 2 + (s > 0 ? Math.PI : 0);
+    const hip = lerp(.32 + .19 * Math.sin(kick), .36 * Math.sin(kick), effort);
+    const knee = lerp(.62 + .24 * Math.cos(kick), .23 + .23 * Math.sin(kick - .95), effort);
+    const spread = lerp(.17 + .12 * Math.cos(kick), .055, effort);
+    this.direction(thigh, s * spread, -Math.cos(hip), Math.sin(hip));
+    this.direction(shin, -s * spread * .46, -Math.cos(hip - knee), Math.sin(hip - knee));
+    this.direction(toes, s * spread * .5, -.86, .28 + .21 * Math.sin(kick - 1.2));
+    limb.legDirections(thigh, shin, toes, chestFront, bodyUp);
+
+    if (this.toolHand(tool, s)) return this.equipment(limb, source, tool);
+    const cycle = this.swimPhase / tau + (s > 0 ? .5 : 0);
+    crawl.getPoint(cycle % 1, arm);
+    const sweep = Math.sin(tau * cycle);
+    this.direction(hand, s * lerp(.15 + .095 * sweep, arm.x, effort),
+      lerp(-.18, arm.y, effort), lerp(.29 + .044 * Math.cos(tau * cycle), arm.z, effort));
+    limb.arm.upper.bone.getWorldPosition(shoulder);
+    hand.add(shoulder);
+    this.direction(pole, s * .9, -.28, -.42);
+    this.direction(forearm, s * (.18 - .34 * sweep), lerp(-.23, arm.y * 2.1 + .45, effort), .65);
+    this.direction(back, s * .27, .12, -.95);
+    limb.armTo(hand, pole, forearm, back, back);
+    limb.curl('swim');
+  }
+
+  toolHand(tool, sign) {
+    return tool === 'rod' || tool === 'camera' || tool === 'map'
+      || (sign > 0 && (tool === 'compass' || tool === 'gps' || tool === 'tiller'));
+  }
+
+  equipment(limb, source, tool) {
+    limb.hold(source, tool, tool === 'gps' ? Math.sin(Math.PI * smoothstep(source.equip, .35, 1)) : 0);
+  }
+
+  seated(limb, amount, wave = 0) {
+    const s = limb.sign;
+    const hip = lerp(wave * s * .4, 1.52, amount);
+    const knee = lerp(.14 + Math.max(0, wave * s) * .45, 1.66, amount);
+    this.direction(thigh, s * .12, -Math.cos(hip), Math.sin(hip));
+    this.direction(shin, s * .06, -Math.cos(hip - knee), Math.sin(hip - knee));
+    this.direction(toes, s * .06, -.13, 1);
+    limb.legDirections(thigh, shin, toes, chestFront, bodyUp);
+    this.direction(arm, s * .15, -.95, lerp(wave * s * .35, .31, amount));
+    this.direction(forearm, -s * .23, lerp(-.87, -.38, amount), lerp(.36, .85, amount));
+    this.direction(hand, -s * .18, -.38, .85);
+    this.direction(back, s * (1 - .64 * amount), amount, -.03);
+    limb.armDirections(arm, forearm, hand, back);
+    limb.curl('');
+  }
+
+  crossingPose(dt, position, pitch, yaw, roll, seated, walk) {
+    this.root.position.copy(position);
+    this.root.rotation.set(pitch, yaw, roll, 'YXZ');
+    this.root.quaternion.multiply(turnAround);
+    this.visibility(true, true, false);
+    this.direction(chestFront, 0, 0, 1);
+    this.direction(bodyUp, 0, 1, 0);
+    this.upperBodyLean(.07 * seated, 0, -.04 * seated, 0);
+    this.gait = (this.gait + dt * 1.6 * walk) % 1;
+    this.heading = yaw;
+    this.posture = 'stand';
+    for (const limb of this.limbs) this.seated(limb, seated, Math.sin(tau * this.gait) * walk);
+    this.state = 'crossing';
+  }
+
+  update(dt, player, active, now, source, paused = false) {
     const swimming = player.swimming && !player.aboard;
-    const equipped = ['rod', 'compass', 'camera', 'tiller'].includes(source.tool);
+    this.visibility(active, this.thirdPerson, swimming);
+    if (!active) { this.state = ''; return; }
+    const tool = source?.tool || '';
+    const pose = player.aboard ? 'boat' : swimming ? 'swim' : !player.grounded ? 'air'
+      : player.crouched ? 'crouch' : this.posture;
+    const changed = this.state !== pose;
+    if (changed || this.lastTool !== tool) {
+      this.blendTime = this.state ? .15 : 0;
+      this.blendBody = changed;
+      if (changed) this.reachDrop = 0;
+      for (const p of this.transitions) if (changed || p.arm) p.from.copy(p.bone.quaternion);
+      if (this.state === 'air' && player.grounded) this.landing = .065;
+      this.state = pose;
+      this.lastTool = tool;
+    }
+    const groundGait = pose === 'stand' || pose === 'crouch';
+    const run = player.sprinting && groundGait;
+    const pace = paused ? 0 : player.pace;
+    this.speed = damp(this.speed, pace, 15, dt);
+    const viewYaw = player.aboard ? source.bodyYaw : player.yaw;
+    right.set(Math.cos(viewYaw),0,-Math.sin(viewYaw));
+    facing.set(-Math.sin(viewYaw),0,-Math.cos(viewYaw));
+    travel.copy(player.velocity).setY(0);
+    if (travel.lengthSq() > 1e-6) travel.normalize();
+    const side = travel.dot(right), forward = travel.dot(facing);
+    const steer = (run ? .86 : tool ? .30 : .49) * Math.atan2(side, Math.abs(forward));
+    const bias = tool === 'rod' && !player.aboard ? -.32 : 0;
+    let desired = viewYaw + bias;
+    if (groundGait && pace > .09) desired -= steer;
+    else if (this.thirdPerson && groundGait && !tool) desired = this.heading ?? viewYaw;
+    this.heading = (this.heading ?? desired) + shortest(desired - (this.heading ?? desired)) * (1 - Math.exp(-13 * dt));
+    right.set(Math.cos(this.heading),0,-Math.sin(this.heading));
+    facing.set(-Math.sin(this.heading),0,-Math.cos(this.heading));
+    const lateral = Math.abs(travel.dot(right));
+    const stride = Math.min(lerp(pose === 'crouch' ? .90 : run ? 1.95 : 1.37, run ? 1.55 : .81, lateral), .53 / Math.max(.01,lateral));
+    const dx = player.feet.x - this.lastFeet.x, dz = player.feet.z - this.lastFeet.z;
+    const step = Math.hypot(dx, dz);
+    if (changed || step > 1.25) for (const limb of this.limbs) limb.onGround = false;
+    if (changed || this.speed > .09) this.turnFoot = null;
+    if (step > .0001 && step < 1.25 && groundGait && !paused) {
+      this.travel.set(dx / step, 0, dz / step);
+      this.gait = (this.gait + step / stride) % 1;
+    }
+    this.lastFeet.copy(player.feet);
+    const wave = Math.cos(this.gait * tau);
+    this.breathPhase = (this.breathPhase + dt * 1.4) % tau;
+    const breath = Math.sin(this.breathPhase);
+    const sway = .5 + .5*Math.sin(this.breathPhase - .55);
+    for (const part of this.bagParts) part.morphTargetInfluences[part.morphTargetDictionary.Balanco] = sway;
+    if (now > this.nextBlink + .21) this.nextBlink = now + 2.2 + Math.random()*3.1;
+    const phase = clamp((now-this.nextBlink)/.21, 0, 1);
+    const blink = Math.sin(Math.PI*phase)**1.4;
+    if (now >= this.nextGlance) {
+      this.gazeTarget = this.gazeTarget === 0 ? (Math.random() < .5 ? -.8 : .8) : 0;
+      this.nextGlance = now + (this.gazeTarget ? .45 : 2) + Math.random();
+    }
+    this.gaze = damp(this.gaze, this.gazeTarget, 19, dt);
+    for (const part of this.eyeParts) {
+      const keys = part.morphTargetDictionary, weights = part.morphTargetInfluences;
+      weights[keys.Piscar] = blink;
+      if (keys.OlharEsquerda !== undefined) {
+        weights[keys.OlharEsquerda] = Math.max(0,this.gaze)*(1-blink);
+        weights[keys.OlharDireita] = Math.max(0,-this.gaze)*(1-blink);
+      }
+    }
+    const talk = now < this.talkUntil;
+    const talkWeight = talk ? (.5 + .5 * Math.sin(now * 27 + Math.sin(now * 9))) ** 1.7 : 0;
+    for (const part of this.mouthParts) part.morphTargetInfluences[part.morphTargetDictionary.Fala] = talkWeight;
+    this.landing = damp(this.landing, 0, 10, dt);
+    this.lowering = damp(this.lowering, pose === 'crouch' ? .25 : pose === 'sit' ? .42 : 0, 12, dt);
+    this.lieBlend = damp(this.lieBlend, Number(pose === 'lie'), 10, dt);
+    this.root.position.copy(player.feet);
+    this.root.rotation.set(0, this.heading + Math.PI, 0, 'YXZ');
     if (swimming) {
-      this.root.rotation.x = .98 + MathUtils.clamp(player.pitch * .55, -.43, .43);
-      this.root.position.copy(player.eye);
-      this.direction.set(0, 1.54, 0).applyQuaternion(this.root.quaternion);
-      this.root.position.sub(this.direction).y -= .14;
+      const effort = smoothstep(pace + .42 * Math.abs(player.verticalVelocity), .12, 1.55);
+      this.swimEffort = damp(this.swimEffort, effort, 4, dt);
+      this.swimPhase = (this.swimPhase + dt * lerp(2.65,5.45,this.swimEffort)) % tau;
+      const trim = clamp(-player.pitch * .48 - player.verticalVelocity * .08, -.62, .62);
+      this.root.rotation.x = lerp(.36, 1.39 + trim, this.swimEffort);
+      this.root.rotation.z = .095 * this.swimEffort * Math.cos(this.swimPhase);
+      this.root.position.copy(player.eye).sub(this.direction(arm, 0, 1.53, .055));
+      this.root.position.y -= .055;
     } else if (player.aboard) {
       this.root.position.copy(source.root.position);
-      this.root.position.y -= .03;
+      this.root.position.y -= .07; // V6 hip pivot is 7 cm higher than the seat reference.
+      this.root.quaternion.copy(source.root.quaternion).multiply(turnAround);
+    } else {
+      const gap = this.thirdPerson ? 0 : lerp(tool ? .012 : .06, tool ? .095 : .17, smoothstep(-player.pitch,.43,1.44));
+      this.root.position.addScaledVector(facing, -gap);
+      this.root.position.y += -.025 - this.lowering - this.landing
+        + .14 * this.lieBlend + smoothstep(this.speed, .12, 2) * (.5 - wave * wave) * .022;
+      this.root.rotation.x = -Math.PI / 2 * this.lieBlend;
+      this.root.position.addScaledVector(facing, 1.53 * Math.sin(Math.PI / 2 * this.lieBlend));
     }
-    this.root.updateMatrixWorld(true);
-    const align = this.heading - source.bodyYaw;
-    for (const side of ['.L','.R']) {
-      const s = '_' + side[1];
-      for (const [finger, count] of [['Indicador',3],['Medio',3],['Anelar',3],['Minimo',3],['Polegar',2]]) {
-        for(let i=1;i<=count;i++)this.pose(finger+i+side,0);
-      }
-      if (!custom && !airborne) {
-        if (!equipped || swimming) {
-          this.copyDirection(source,'UpperArm'+s,'Forearm'+s,'Braco'+side,align);
-          this.copyDirection(source,'Forearm'+s,'Hand'+s,'Antebraco'+side,align);
-          this.copyDirection(source,'Hand'+s,'Middle1'+s,'Mao'+side,align);
-        }
-        const lateral = !swimming && !player.aboard && Math.abs(source.strafe)>.12;
-        if (lateral) {
-          const phase = Math.sin(source.gait * Math.PI * 2) * source.strafe;
-          const sign = side === '.L' ? -1 : 1;
-          this.pose('Coxa'+side,sign*.12+phase*.27,'z');
-          this.pose('Canela'+side,Math.max(0,phase*sign)*.5);
-        } else {
-          this.copyDirection(source,'Thigh'+s,'Shin'+s,'Coxa'+side,align);
-          this.copyDirection(source,'Shin'+s,'Foot'+s,'Canela'+side,align);
-          this.copyDirection(source,'Foot'+s,'Toe'+s,'Pe'+side,align);
-        }
-      }
-      if (equipped && !swimming) this.holdTool(source,side);
-    }
-  }
+    this.direction(chestFront, 0, 0, 1);
+    this.direction(bodyUp, 0, 1, 0);
+    const lean = (pose === 'crouch' ? .25 : run ? .14 : 0) + .009 * breath;
+    this.headTurn = damp(this.headTurn, .38 * clamp(shortest(viewYaw - this.heading), -.85, .85), 9, dt);
+    this.upperBodyLean(lean, groundGait ? .023 * wave * smoothstep(this.speed,0,2) : 0,
+      swimming ? -.43 * this.swimEffort : -lean * .65,
+      this.headTurn);
+    if (!paused) this.motionTime += dt;
+    const resting = pose === 'stand' ? 1 - smoothstep(this.speed,.04,.65) : 0;
+    const strength = tool === 'rod' ? .55 : 1;
+    this.idleWeight = damp(this.idleWeight, talk ? 0 : resting * strength, 8, dt);
+    this.speechWeight = damp(this.speechWeight, talk ? resting * strength : 0, 8, dt);
+    const chest = this.joint('Torax'), head = this.joint('Cabeca');
+    applyMotion(Idle_Loop, this.motionTime, this.idleWeight, chest, head);
+    applyMotion(Idle_Talking_Loop, this.motionTime, this.speechWeight, chest, head);
 
-  update(dt, player, active, now, source) {
-    this.poseBlend = 1 - Math.exp(-15 * dt);
-    this.root.visible = active;
-    // While swimming in first person the pitched trunk and legs swing into
-    // the bottom of the frame; hide them and keep only the stroking arms.
-    const swimFP = !this.thirdPerson && player.swimming && !player.aboard;
-    for (const part of this.swimMeshes) part.visible = !swimFP;
-    for (const part of this.headMeshes) part.visible = this.thirdPerson;
-    this.root.position.copy(player.feet);
-    if (player.swimming) this.root.position.copy(player.eye).y -= .55;
-    const viewYaw = player.aboard ? player.rideYaw : player.yaw;
-    // The exported figure faces +Z, while gameplay forward is -Z.
-    const movingOnLand = player.pace > .25;
-    const heading = this.thirdPerson && !movingOnLand && !player.aboard && !player.swimming && !source?.tool
-      ? this.heading ?? viewYaw : viewYaw;
-    const previous = this.heading ?? heading;
-    const turn = Math.atan2(Math.sin(heading - previous), Math.cos(heading - previous));
-    this.heading = this.thirdPerson ? previous + turn * (1 - Math.exp(-14 * dt)) : heading;
-    this.root.rotation.set(0, this.heading + Math.PI, 0, 'YXZ');
-    if (!this.thirdPerson) {
-      // Leave room between the eye and the collar when looking straight down.
-      const gap = MathUtils.lerp(.08, .24, MathUtils.smoothstep(-player.pitch, .40, 1.42));
-      this.root.position.x += Math.sin(viewYaw) * gap;
-      this.root.position.z += Math.cos(viewYaw) * gap;
+    if (groundGait) {
+      let drop = 0;
+      for (const limb of this.limbs) drop = Math.max(drop, this.planFoot(limb, stride, lateral, run, pose === 'crouch', dt));
+      this.reachDrop = damp(this.reachDrop, Math.min(.16, drop), 20, dt);
+      this.root.position.y -= this.reachDrop;
+      this.joint('Torax').rotateY(.072 * Math.sin(this.gait * tau) * smoothstep(this.speed,.15,2));
     }
-    const running = player.sprinting;
-    const moving = player.pace > .15;
-    this.phase += dt * (running ? 11 : 7) * Math.min(1, player.pace / 1.2);
-    this.stride = MathUtils.damp(this.stride, moving ? (running ? .72 : .40) : 0, 12, dt);
-    const sitting = this.posture === 'sit';
-    const lying = this.posture === 'lie';
-    const crouching = this.posture === 'crouch';
-    const dip = sitting ? .42 : lying ? .82 : crouching ? .27 : 0;
-    this.lowering = MathUtils.damp(this.lowering, dip, 9, dt);
-    this.lieBlend = MathUtils.damp(this.lieBlend ?? 0, Number(lying), 8, dt);
-    const wave = Math.sin(this.phase);
-    const talk = now < this.talkUntil;
-    if (this.mouth) {
-      this.mouth.morphTargetInfluences[this.mouth.morphTargetDictionary.Fala] = talk
-        ? Math.pow(.5 + .5 * Math.sin(now * 27 + Math.sin(now * 9)), 1.7) : 0;
-    }
-    const airborne = !player.grounded && !player.aboard && !player.swimming;
-    const rising = player.verticalVelocity > 0;
-    const stride = airborne || (dip && !crouching) ? 0 : this.stride;
-    this.root.position.y -= this.lowering * (1 - this.lieBlend);
-    this.root.position.y += .19 * this.lieBlend + Math.abs(wave) * stride * .04;
-    // Procedural breathing: a slow chest cycle (~13 breaths/min) with the
-    // head lagging a beat behind, blended under every state so the figure
-    // never stands frozen. Full at idle, softer while moving or swimming.
-    this.breathPhase += dt * (Math.PI * 2 / 4.6);
-    const lifeTarget = player.swimming && !player.aboard ? .3 : moving ? .45 : player.aboard ? .85 : 1;
-    this.life = MathUtils.damp(this.life, lifeTarget, 4, dt);
-    const breath = Math.sin(this.breathPhase) * this.life;
-    if (!moving) this.root.position.y += breath * .0025;
-    this.root.rotation.x = -Math.PI / 2 * this.lieBlend;
-    for (const [side, sign] of [['L', 1], ['R', -1]]) {
-      const step = wave * sign * stride;
-      const bend = sitting ? 1.47 : crouching ? .62 : 0;
-      this.pose('Coxa' + side, step - bend);
-      this.pose('Canela' + side, Math.max(0, -step) * 1.2 + (sitting ? 1.48 : crouching ? 1.17 : 0));
-      this.pose('Pe' + side, crouching ? -.28 : -step * .25);
-      this.pose('Braco' + side, -step * .8 - (sitting ? .28 : 0) - (talk ? .23 : 0) - breath * .022);
-      this.pose('Antebraco' + side, .12 + Math.max(0, step) + (running ? .45 : 0) + (talk ? .38 + .22 * Math.sin(now * 7 + sign) : 0));
-    }
-    this.pose('Torax', (crouching ? -.28 : running ? -.13 : 0) + breath * .02);
-    const torax = this.joint('Torax');
-    if (torax) torax.scale.setScalar(1 + breath * .016);
-    this.pose('Cabeca', (talk ? .06 * Math.sin(now * 9) : 0) + (crouching ? .18 : 0) + .016 * Math.sin(this.breathPhase - .55) * this.life);
-    this.pose('Pelve', Math.sin(now * .5) * .012 * this.life, 'z');
-    if (airborne) {
-      this.root.updateMatrixWorld(true);
-      for (const [side, sign] of [['.L', -1], ['.R', 1]]) {
-        this.aim('Braco'+side, this.direction.set(sign*.34, -.72, rising ? -.48 : -.18).applyAxisAngle(this.up, this.heading));
-        this.aim('Antebraco'+side, this.direction.set(sign*.18, -.25, -.78).applyAxisAngle(this.up, this.heading));
-        this.aim('Coxa'+side, this.direction.set(sign*.10, -.88, rising ? -.28 + sign*.13 : -.09).applyAxisAngle(this.up, this.heading));
-        this.aim('Canela'+side, this.direction.set(sign*.06, -.89, rising ? .52 : .18).applyAxisAngle(this.up, this.heading));
+    for (const limb of this.limbs) {
+      if (swimming) this.swimLimb(limb, tool, source);
+      else {
+        if (pose === 'boat' || pose === 'sit') this.seated(limb, 1);
+        else {
+          if (groundGait) {
+            toes.set(-Math.sin(limb.soleHeading),0,-Math.cos(limb.soleHeading))
+              .multiplyScalar(Math.cos(limb.toeRoll)).addScaledVector(worldUp, Math.sin(limb.toeRoll));
+            pole.copy(facing).addScaledVector(right, limb.sign * .14);
+            limb.legTo(limb.anchor, facing, worldUp, toes, pole);
+          }
+          else {
+            const air = pose === 'air', launch = smoothstep(player.verticalVelocity, -2, 2);
+            const hip = air ? .14 + launch * (.33 + limb.sign * .17) : .04;
+            this.direction(thigh, limb.sign * .08, -Math.cos(hip), Math.sin(hip));
+            this.direction(shin, limb.sign * .025, -.95, air ? -.23 - .41 * launch : -.04);
+            this.direction(toes, 0, air ? -.29 : -.13, 1);
+            limb.legDirections(thigh, shin, toes, chestFront, bodyUp);
+          }
+          this.landArms(limb, wave * (forward < -.12 ? -1 : 1) * (1 - .53 * lateral), run, pose === 'crouch', talk, pose === 'air', player.verticalVelocity > 0);
+        }
+        if (this.toolHand(tool, limb.sign)) this.equipment(limb, source, tool);
+        else if (source?.doorReach && limb.sign > 0) limb.hold(source, '');
       }
     }
-    if (source && active) this.followMotion(source, player, dip > 0, airborne);
-    if (player.swimming && !player.aboard) {
-      // The protagonist has no swim clip of his own: give him a procedural
-      // flutter kick (opposite phase per leg, driven by swim pace) instead
-      // of depending only on the mirrored body for leg motion.
-      const effort = Math.min(1, player.pace / 2);
-      this.swimPhase += dt * (4.5 + effort * 4);
-      const kick = Math.sin(this.swimPhase);
-      const amp = .30 + .34 * effort;
-      for (const [side, sign] of [['.L', 1], ['.R', -1]]) {
-        const s = kick * sign;
-        this.pose('Coxa' + side, s * amp);
-        this.pose('Canela' + side, Math.max(0, -s) * amp * 1.15 + .12);
-        this.pose('Pe' + side, -s * amp * .5);
-      }
+    if (this.blendTime > 0) {
+      this.blendTime = Math.max(0, this.blendTime - dt);
+      const weight = smoothstep(this.blendTime, 0, .15);
+      for (const {bone,from,arm} of this.transitions) if (this.blendBody || arm) bone.quaternion.slerp(from, weight);
     }
-    // Aboard with empty hands, both arms used to go through the mirrored
-    // tiller IK: the free hand inherited the Boat_Sit wrist target with no
-    // roll control and hung twisted like a broken arm. Settle both arms
-    // into a natural seated rest instead — free hand forward onto the
-    // thigh, tiller hand dropped back beside the hip.
-    this.seatSettle = Boolean(player.aboard && source && (source.tool === 'tiller' || source.tool === ''));
-    if (this.seatSettle) {
-      this.dampedPose(this.armState, 'Braco.L', -.34, .10, 10, dt);
-      this.dampedPose(this.armState, 'Antebraco.L', .58, 0, 10, dt);
-      this.dampedPose(this.armState, 'Mao.L', .14, 0, 10, dt);
-      this.dampedPose(this.armState, 'Braco.R', .30, -.10, 10, dt);
-      this.dampedPose(this.armState, 'Antebraco.R', .38, 0, 10, dt);
-      this.dampedPose(this.armState, 'Mao.R', .10, 0, 10, dt);
-    }
-    if (active) this.applyGrip(source, dt);
   }
 
   cameraFor(dt) {
     const view = this.view;
     view.copy(this.camera, false);
-    this.camera.getWorldDirection(this.boom);
-    this.boom.multiplyScalar(-3.0);
-    this.boom.y += .60;
+    this.camera.getWorldDirection(this.boom).multiplyScalar(-3);
+    this.boom.y += .55;
     this.ray.origin.copy(this.camera.position);
-    this.ray.origin.y -= this.lowering * .65;
     this.ray.direction.copy(this.boom).normalize();
-    let far = this.boom.length();
-    let near = 0;
+    let far = this.boom.length(), near = 0;
     if (this.collision.blocksView(this.ray, far)) {
       for (let i = 0; i < 8; i++) {
         const mid = (near + far) * .5;
@@ -419,9 +561,9 @@ class Protagonist {
       }
       far = Math.max(0, near - .15);
     }
-    this.distance = Math.min(far, MathUtils.damp(this.distance ?? far, far, 12, dt));
+    this.distance = Math.min(far, damp(this.distance ?? far, far, 12, dt));
     view.position.copy(this.ray.origin).addScaledVector(this.ray.direction, this.distance);
-    this.root.visible &&= this.distance > .55;
+    this.root.visible = this.distance > .55;
     view.updateMatrixWorld(true);
     return view;
   }

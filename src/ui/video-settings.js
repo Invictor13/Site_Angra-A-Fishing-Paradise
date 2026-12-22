@@ -37,11 +37,13 @@ export function installVideoSettings() {
   }
 
   function collectSaveInfo() {
-    let rawJournal = null;
+    let rawJournal = null, story = null;
     let parsed = null;
     const photoKeys = [];
     let totalBytes = 0;
     try {
+      story = localStorage.getItem('angra.story.v1');
+      totalBytes += (story?.length ?? 0)*2;
       rawJournal = localStorage.getItem(SAVE_KEY);
       if (rawJournal) {
         totalBytes += rawJournal.length * 2;
@@ -57,8 +59,8 @@ export function installVideoSettings() {
     } catch {
       return { error: 'Armazenamento local bloqueado neste navegador.', hasSave: false, photoKeys: [] };
     }
-    const hasSave = Boolean(rawJournal || photoKeys.length);
-    return { hasSave, rawJournal, parsed, photoKeys, totalBytes };
+    const hasSave = Boolean(story || rawJournal || photoKeys.length);
+    return { hasSave, story, rawJournal, parsed, photoKeys, totalBytes };
   }
 
   function addStat(parent, label, value) {
@@ -124,7 +126,7 @@ export function installVideoSettings() {
     addStat(saveSummaryEl, 'Espaço ocupado', `${kb} KB`);
 
     if (saveRawWrap && saveRawEl) {
-      saveRawEl.textContent = info.parsed ? JSON.stringify(info.parsed, null, 2) : '(apenas fotos no álbum)';
+      saveRawEl.textContent = JSON.stringify({pesca:info.parsed, historia:info.story && JSON.parse(info.story)}, null, 2);
       saveRawWrap.hidden = false;
       saveRawWrap.open = false;
     }
@@ -150,6 +152,7 @@ export function installVideoSettings() {
   saveConfirmBtn?.addEventListener('click', () => {
     const info = collectSaveInfo();
     try {
+      localStorage.removeItem('angra.story.v1');
       localStorage.removeItem(SAVE_KEY);
       for (const k of info.photoKeys) localStorage.removeItem(k);
       window.dispatchEvent(new CustomEvent('angra-save-deleted'));

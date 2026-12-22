@@ -4,6 +4,7 @@ import { bedHeight } from '../world/seabed-field.js';
 
 const eyeHeight = 1.65;
 const standingHeight = 1.76;
+const crouchHeight = 1.43;
 const walkRadius = 0.26;
 const swimRadius = 0.30;
 const maxStep = 0.28;
@@ -48,6 +49,7 @@ export class Player {
     this.rideYaw = yaw;
     this.rideYawOffset = 0;
     this.grounded = true;
+    this.crouched = false;
     this.velocity.set(0, 0, 0);
     this.pace = 0;
     this.sprinting = false;
@@ -56,6 +58,7 @@ export class Player {
   }
 
   ride(position, pitch, roll, yaw = this.yaw, yawOffset = 0) {
+    this.crouched = false;
     this.eye.copy(position);
     this.feet.copy(position);
     this.swimming = false;
@@ -92,9 +95,16 @@ export class Player {
     this.pitch = MathUtils.clamp(this.pitch - pitch, -1.48, 1.48);
   }
 
-  move(dt, { forward, strafe, vertical, sprint, crouch = false }, surface) {
+  move(dt, { forward, strafe, vertical, sprint, crouch = false, resting = '' }, surface) {
+    let stayLow = false;
+    if (this.crouched && !crouch && !this.swimming) {
+      this.probe.copy(this.feet);
+      this.collision.resolve(this.probe, walkRadius, standingHeight);
+      stayLow = this.probe.distanceToSquared(this.feet) > .025 ** 2;
+    }
+    this.crouched = !this.swimming && (stayLow || (crouch && this.grounded));
     const wading = !this.swimming && this.feet.y < this.seaLevel - 0.13;
-    if (this.jumpBuffer > 0 && this.grounded && !this.swimming && !wading) {
+    if (this.jumpBuffer > 0 && this.grounded && !this.crouched && !this.swimming && !wading) {
       this.verticalVelocity = launchSpeed;
       this.grounded = false;
       this.jumpBuffer = 0;
@@ -103,19 +113,23 @@ export class Player {
 
     const x = -Math.sin(this.yaw) * forward + Math.cos(this.yaw) * strafe;
     const z = -Math.cos(this.yaw) * forward - Math.sin(this.yaw) * strafe;
-    const running = !crouch && sprint && !this.swimming && !wading && (forward !== 0 || strafe !== 0);
-    const speed = this.swimming ? swimSpeed * (this.finSpeed??1) * (sprint ? 1.42 : 1) : wading ? 1.8 : running ? runSpeed : crouch ? walkSpeed * .55 : walkSpeed;
+    const running = !this.crouched && sprint && !this.swimming && !wading && (forward !== 0 || strafe !== 0);
+    const speed = this.swimming ? swimSpeed * (this.finSpeed??1) * (sprint ? 1.42 : 1) : this.crouched ? walkSpeed * .55 : wading ? 1.8 : running ? runSpeed : walkSpeed;
     const acceleration = this.swimming ? 4.3 : this.grounded ? 19 : 5;
     this.desired.set(x, 0, z).clampLength(0, 1).multiplyScalar(speed);
+    if (!this.swimming) {
+      const sideways = Math.abs(strafe) / Math.max(.001, Math.hypot(strafe, forward));
+      this.desired.multiplyScalar(1 - (running ? .18 : .39) * sideways * sideways);
+    }
     this.velocity.lerp(this.desired, 1 - Math.exp(-acceleration * dt));
     this.delta.copy(this.velocity).multiplyScalar(dt);
 
     if (this.swimming) this.swim(dt, vertical, surface, sprint);
-    else this.walk(dt, surface, crouch);
+    else this.walk(dt, surface, resting);
     this.sprinting = Boolean(running && !this.swimming && this.pace > walkSpeed + 0.25);
   }
 
-  walk(dt, surface, crouch = false) {
+  walk(dt, surface, resting = '') {
     const { feet, candidate, collision, delta } = this;
     candidate.copy(feet).add(delta);
     const support = this.grounded ? collision.ground(candidate, maxStep, 0.31) : null;
@@ -127,7 +141,8 @@ export class Player {
       this.verticalVelocity = 0;
     }
     const expectedY = candidate.y;
-    const grounded = collision.resolve(candidate, walkRadius, standingHeight);
+    const height = this.crouched ? crouchHeight : standingHeight;
+    const grounded = collision.resolve(candidate, walkRadius, height);
     if (this.verticalVelocity > 0 && candidate.y < expectedY - 0.001) this.verticalVelocity = 0;
     const moved = (candidate.x - feet.x) * delta.x + (candidate.z - feet.z) * delta.z;
 
@@ -138,7 +153,7 @@ export class Player {
       if (step !== null && (support === null || step - support > 0.018)) {
         this.stepped.copy(feet).add(delta).y = Math.max(step + 0.022, feet.y);
         const raisedY = this.stepped.y;
-        collision.resolve(this.stepped, walkRadius, standingHeight);
+        collision.resolve(this.stepped, walkRadius, height);
         const stepMotion = (this.stepped.x - feet.x) * delta.x + (this.stepped.z - feet.z) * delta.z;
         if (stepMotion > moved && Math.abs(this.stepped.y - raisedY) < 0.025) candidate.copy(this.stepped);
       }
@@ -148,7 +163,7 @@ export class Player {
     feet.copy(candidate);
     this.grounded = (grounded && this.verticalVelocity <= 0) || support !== null;
     if (this.grounded) this.verticalVelocity = 0;
-    this.eye.copy(feet).y += eyeHeight - (crouch ? .25 : 0);
+    this.eye.copy(feet).y += resting === 'lie' ? .30 : resting === 'sit' ? 1.19 : eyeHeight - (this.crouched ? .29 : 0);
 
     if (feet.y < this.seaLevel - 0.86) {
       this.swimming = true;

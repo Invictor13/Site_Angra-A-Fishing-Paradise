@@ -1,5 +1,6 @@
 const slots = Array.from({ length: 9 }, (_, index) => `Digit${index + 1}`);
 const bindings = new Set([
+  'ControlLeft', 'ControlRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'Space', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyR', 'Escape', 'KeyE', 'KeyF', 'KeyT', 'KeyV', 'KeyZ', 'KeyN', 'KeyG', 'KeyX', 'KeyJ', 'KeyB', 'KeyM', 'KeyL', 'KeyP', ...slots,
 ]);
@@ -185,6 +186,7 @@ export class Input {
       vertical: (held('Space') ? 1 : 0) - (held('KeyC') ? 1 : 0),
       brake: held('Space'),
       sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchMove.sprint,
+      crouch: held('ControlLeft') || held('ControlRight'),
     };
   }
 
