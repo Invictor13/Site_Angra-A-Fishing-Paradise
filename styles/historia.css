@@ -22,3 +22,4 @@ body:has(#conto.ocupado) #hud{visibility:hidden}
 @media(max-width:680px){#rumo{font-size:12px;top:10%}#fala p{font-size:17px}#folhas{font-size:13px}}
 body.modal-open #conto{display:none}
 body.sem-itens :is(#hud-map-btn,#hud-bag-btn){visibility:hidden}
+#dica{position:absolute;left:50%;transform:translateX(-50%);bottom:16%;max-width:88vw;background:#102c30e8;border:1px solid #dec69885;border-radius:16px;padding:10px 16px;font:italic 15px Georgia,serif;color:#ffe9bd;text-align:center}
