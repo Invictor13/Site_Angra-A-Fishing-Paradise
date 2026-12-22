@@ -111,7 +111,7 @@ export class Fishing {
     }
 
     const drawn = this.selected && !player.swimming && (!this.boat.aboard || this.boat.anchored);
-    this.gear.update(dt, this.session, ocean, drawn);
+    this.gear.update(dt, this.session, ocean, drawn, player);
   }
 
   feedback(pitch) {
@@ -135,7 +135,7 @@ export class Fishing {
     if (state === 'waiting' && elapsed < 3 && !this.session.lureAction) {
       return this.touch ? 'Arraste a tela com pausas para animar a isca' : 'Mova o mouse com pausas para animar a isca';
     }
-    if (state === 'ready' && pitch < -0.14) return this.touch ? 'Toque em Arremessar para lançar' : 'F · Arremessar   J · Equipar';
+    if (state === 'ready' && pitch < -0.14) return this.touch ? 'Toque em Arremessar para lançar' : 'T · Arremessar   J · Equipar';
     if (elapsed > 2.4) return '';
     if (state === 'landed') return `${fish.rarity ? fish.rarity+' · ' : ''}${fish.name} · ${fish.kilograms.toFixed(2).replace('.', ',')} kg · ${fish.cm} cm`;
     return results[state] ?? '';

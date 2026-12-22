@@ -20,11 +20,20 @@ const clockIcon = `
   <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/>
 </svg>`;
 
+const gpsIcon = `
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/>
+  <rect x="8.8" y="5.5" width="6.4" height="8.2" rx="1"/>
+  <path d="M12 7.4l1.9 4.2-1.9-1-1.9 1z" fill="currentColor" stroke="none"/>
+  <circle cx="12" cy="17.2" r="1" fill="currentColor" stroke="none"/>
+</svg>`;
+
 const items = new Map([
   [1, { name: 'Vara de pesca', icon: './styles/vara-slot.png' }],
   [2, { name: 'Bússola', svg: compassIcon }],
   [3, { name: 'Máquina fotográfica', svg: cameraIcon }],
   [4, { name: 'Relógio e clima', svg: clockIcon }],
+  [5, { name: 'GPS de mão', svg: gpsIcon }],
 ]);
 
 export function createHud() {
@@ -87,6 +96,10 @@ export function createHud() {
       wrap.className = 'hotbar-svg';
       wrap.innerHTML = item.svg;
       slot.append(wrap);
+    } else if (item?.label) {
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      slot.append(label);
     }
     if (key === 2) {
       const dot = document.createElement('i');
@@ -238,7 +251,7 @@ export function createHud() {
       const hasTarget = Boolean(chart?.target);
       if (compassDot) compassDot.hidden = !hasTarget;
 
-      const showCompass = !active && selectedSlot === 2;
+      const showCompass = !active && (selectedSlot === 2 || selectedSlot === 5);
       if (compassHud) {
         const guide = showCompass ? chart?.guidance(camera) : null;
         compassHud.hidden = !guide;

@@ -5,8 +5,7 @@ import { installClock } from './ui/sea-clock.js';
 import { IlhaVelha } from './world/ilha-velha.js';
 import {riverChart} from './world/ilha-velha-aguas.js';
 import foliageUrl from '../modelos/Ambientes/ilha-velha/folhagem.webp';
-import cottonUrl from '../modelos/Ambientes/ilha-velha/fabric_pattern_07_col_1_1k.webp';
-import facesUrl from '../modelos/Ambientes/ilha-velha/rostos.webp';
+import {opening} from './story/opening.js';
 import {crossing,villagePort} from './navigation/crossing.js';
 import { SandTracks } from './world/sand-tracks.js';
 import { chunkSize, exitTunnel, bedHeight } from './world/seabed-field.js';
@@ -82,7 +81,6 @@ async function start() {
   const underwater = new Underwater(scene, ocean);
   const ilhaVelha = new IlhaVelha(scene, markers, collision);
   ilhaVelha.forest.url=foliageUrl;
-  ilhaVelha.forest.cottonUrl=cottonUrl;
   ilhaVelha.photos=photos;
   gear.usePhotoFish(underwater);
   const seabed = new ProceduralSeabed(scene, underwater);
@@ -122,18 +120,20 @@ async function start() {
     loadProtagonist(scene, camera, collision),
   ]);
   underwater.shadeScene(protagonist.root);
-  ilhaVelha.forest.residentSource=playerBody;
-  playerBody.facesUrl=facesUrl;
-  const trip=crossing(boat,player,playerBody,camera,weather);
+  // Retain the guide rig exclusively for the player's grip targets.
+  playerBody.root.removeFromParent();
+  playerBody.referenceOnly = true;
+  const story=await opening({scene,boat,collision,chapel,player,markers});
+  const trip=crossing(boat,player,protagonist,camera,weather);
   let destination=null;
   const locationName=document.querySelector('#hud-journal-btn span');
   journal.travel=index=>{
+    if(story.stage<8)return;
     if(mode!=='journal'||!journal.chartPanel.open)return;
     destination=index;
     journal.chartPanel.close();
   };
   const tracks = new SandTracks(scene);
-  underwater.shadeScene(playerBody.root);
   underwater.shadeScene(playerBody.compass);
   underwater.shadeScene(playerBody.handCamera);
   journal.equip(fishing.session,dive,player,boat);
@@ -150,7 +150,6 @@ async function start() {
   let anchorNoticeFor = 0;
   let offeredInteraction = null;
   let habitatNotice = '';
-  let reply='',replyUntil=0;
   let habitatUntil = 0;
   let photoHintUntil = 0;
   let modalReturnMode = 'play';
@@ -168,12 +167,12 @@ async function start() {
   }
 
   hud.onActions({
-    onMap: () => openModal(() => journal.showChart(camera)),
-    onBackpack: () => openModal(() => journal.showBackpack(camera)),
-    onJournal: () => openModal(() => journal.show(camera)),
+    onMap: () => story.stage>=4 && openModal(() => journal.showChart(camera)),
+    onBackpack: () => story.stage>=4 && openModal(() => journal.showBackpack(camera)),
+    onJournal: () => mode==='play' ? story.journal() : openModal(() => journal.show(camera)),
     onPause: () => pause(),
     onSlot: slot => {
-      if (mode !== 'play' || fishing.session.controlsRod) return;
+      if (mode !== 'play' || story.busy || story.stage<4 || fishing.session.controlsRod) return;
       hud.select(slot);
       fishing.select(slot === 1);
       if (slot === 4) openModal(() => clock.open());
@@ -234,14 +233,40 @@ async function start() {
     dive.reset();
     fishing.reset();
     boat.reset();
+    story.recover();
     chapel.reset();
-    replyUntil=0;
     hud.select(0);
     anchorNoticeFor = 0;
     offeredInteraction = null;
     elapsed = 0;
   }, applyTouchMode);
   touchControls = new TouchControls(input);
+  let mealView=null;
+  story.connect({
+    reset(){boat.reset();fishing.reset();hud.select(0);gear.hide()},
+    active(on){
+      if(on)mealView=null;
+      input.setActive(on);
+      if(on)input.capture();
+    },
+    meal(table,host){
+      mealView=camera.clone(false);
+      mealView.fov=49;
+      mealView.updateProjectionMatrix();
+      mealView.position.copy(table.localToWorld(new Vector3(.35,1.83,1.42)));
+      mealView.lookAt(host.localToWorld(new Vector3(0,.85,.15)));
+      mealView.updateMatrixWorld();
+    },
+    records:()=>openModal(()=>journal.show(camera)),
+    equip(){hud.select(1);fishing.select(true)},
+    travel(){
+      destination=1;mode='crossing';offeredInteraction=null;
+      input.setActive(false);fishing.session.cancel();fishing.select(false);
+      gear.hide();hud.select(0);dive.reset();elapsed=0;
+      document.getElementById('hud').hidden=true;
+      trip.begin(1);
+    }
+  });
   applyTouchMode(input.touchUi);
   for (const [panel, closeKey] of [
     [journal.panel, 'KeyJ'],
@@ -260,7 +285,7 @@ async function start() {
         hud.select(0);
         journal.chart.target=null;
         dive.reset();
-        elapsed=replyUntil=habitatUntil=anchorNoticeFor=0;
+        elapsed=habitatUntil=anchorNoticeFor=0;
         document.getElementById('hud').hidden=true;
         trip.begin(destination);
         return;
@@ -295,7 +320,6 @@ async function start() {
   await warmVisible(renderer,scene,camera,false,async fraction=>{
     await reportBoot(94+fraction*5, 'Compilando shaders, nuvens e iluminação…');
   });
-  playerBody.root.visible = false;
   habitats.model.visible = habitats.reference.visible = seabed.group.visible = false;
   savePlayAtmosphere();
   const tourOpen = document.getElementById('tour-open');
@@ -322,7 +346,6 @@ async function start() {
     pausedFromFlight = false;
     mode = 'flight';
     showcase.active = false;
-    playerBody.root.visible = false;
     hud.flying(true);
     if (flightControlsEl) flightControlsEl.hidden = flightHudHidden;
     input.setActive(true);
@@ -345,11 +368,13 @@ async function start() {
     if (firstPlay) {
       restorePlayAtmosphere();
       player.reset();
+      story.recover();
       firstPlay = false;
     }
     hud.playing(true);
     input.setActive(true);
-    input.capture();
+    story.resume();
+    if(!story.busy)input.capture();
   });
 
   let nextFrame=0,lastMode,shadowFrame=0;
@@ -372,29 +397,25 @@ async function start() {
       const mapOpen = journal.chartPanel.open;
       if(clock.preview || mapOpen){
         adjustResolution(dt);
+        const fromPlay = modalReturnMode === 'play';
+        if (fromPlay) {
+          gear.rod.visible = false;
+          playerBody.update(dt, {
+            mode:'play', holdingMap:mapOpen, mapRect:mapOpen ? journal.chartPanel.getBoundingClientRect() : null,
+            player, boat, gear, slot:0, fishing, chart:journal.chart, oceanTime:ocean.time,
+          });
+          protagonist.update(dt, player, true, ocean.time, playerBody, true);
+        }
+        const previewCamera = !fromPlay ? freeFlight.camera : protagonist.thirdPerson ? protagonist.cameraFor(dt) : camera;
         // Animate the preview without advancing fishing, physiology or world time.
         ocean.uniforms.time.value+=dt; ocean.updateTide(dt);
-        weather.advanceSky(dt,camera,true);
-        ocean.follow(camera);
+        weather.advanceSky(dt,previewCamera,true);
+        ocean.follow(previewCamera);
         rain.update();
-    atualizarVentoNatureza(ocean.time);
+        atualizarVentoNatureza(ocean.time);
         chapel.illuminate(weather.uniforms.daylight.value);
-        if (mapOpen) {
-          playerBody.update(dt, {
-            mode,
-            holdingMap: true,
-            mapRect: journal.chartPanel.getBoundingClientRect(),
-            player,
-            boat,
-            gear,
-            slot: 0,
-            fishing,
-            chart: journal.chart,
-            oceanTime: ocean.time,
-          });
-        }
-        mirror.update(renderer,camera,now);
-        renderer.render(scene,camera);
+        mirror.update(renderer,previewCamera,now);
+        renderer.render(scene,previewCamera);
         finishFrame?.();
       }
       return;
@@ -413,19 +434,19 @@ async function start() {
       if (!rodActive) player.look(look);
       const commands = input.commands();
       if (commands.journal) {
-        openModal(() => journal.show(camera));
+        story.journal();
         return;
       }
-      if (commands.backpack) {
+      if (commands.backpack && story.stage>=4) {
         openModal(() => journal.showBackpack(camera));
         return;
       }
-      if (commands.map) {
+      if (commands.map && story.stage>=4) {
         openModal(() => journal.showChart(camera));
         return;
       }
       if (commands.leaveBoat && boat.leave(player, true)) fishing.session.cancel();
-      if (commands.slot && !rodActive) {
+      if (commands.slot && story.stage>=4 && !rodActive) {
         hud.select(commands.slot);
         fishing.select(commands.slot === 1);
         if (commands.slot === 4) {
@@ -457,7 +478,7 @@ async function start() {
       elapsed += dt;
       while (elapsed >= fixedStep) {
         if (boat.anchored) boat.pilot(fixedStep, movement, boat.aboard ? player : null);
-        if (fishingLocked) { if (!boat.anchored) boat.snapshotStep();
+        if (fishingLocked || story.waiting) { if (!boat.anchored) boat.snapshotStep();
           player.velocity.set(0, 0, 0);
           player.pace = 0;
           player.sprinting = false;
@@ -477,9 +498,9 @@ async function start() {
       player.syncCamera(dt);
       camera.updateMatrixWorld();
 
-      let interaction = fishingLocked && !boat.aboard ? null : boat.interaction(player, camera);
+      let interaction = story.stage < 8 || (fishingLocked && !boat.aboard) ? null : boat.interaction(player, camera);
       if(!fishingLocked && !boat.aboard)interaction=ilhaVelha.village?.interaction(camera) ?? chapel.interaction(camera) ?? interaction;
-      if(interaction?.talk && ocean.time<replyUntil)interaction=null;
+      if(!fishingLocked&&!boat.aboard)interaction=story.interaction(interaction);
       if (commands.interact && interaction && interaction.label === offeredInteraction?.label
           && interaction.door === offeredInteraction.door && interaction.port === offeredInteraction.port) {
         if(interaction.trade){
@@ -487,12 +508,10 @@ async function start() {
           openModal(()=>journal.showBackpack(camera,true));
           return;
         }
-        if(interaction.talk){
-          reply=interaction.talk();
-          replyUntil=ocean.time+5;
-          protagonist.talkUntil=ocean.time+2.4;
-        }
-        else if(interaction.door){
+        if(interaction.act){
+          interaction.act();
+          if(mode==='crossing')return;
+        }else if(interaction.door){
           playerBody.reachDoor(interaction.door.door,interaction.hit);
           interaction.door.open=!interaction.door.open;
         }
@@ -507,12 +526,13 @@ async function start() {
       fishing.update(dt, commands.fishing, player, ocean, rodActive ? look : undefined);
       if (fishing.session.caught > previousCatchCount) {
         journal.record(fishing.session.fish, fishing.session.cast.habitat.name);
+        story.catchFish(fishing.session.fish);
       }
       audio.update(ocean.time, fishing.session, depth, player.pace, dive);
       if(journal.chart?.target)journal.chart.update();
       const pitch = camera.rotation.x;
-      const speaking=ocean.time<replyUntil && !boat.aboard && !fishingLocked;
-      const message = (speaking?reply:'') || fishing.feedback(pitch) || (anchorNoticeFor > 0 ? anchorNotice : boat.feedback(pitch))
+      const speaking=story.busy;
+      const message = fishing.feedback(pitch) || (anchorNoticeFor > 0 ? anchorNotice : boat.feedback(pitch))
         || (ocean.time < photoHintUntil ? 'Selecione a câmera [3] para fotografar' : '')
         || (ocean.time < habitatUntil ? habitatNotice : '');
       const pull = fishing.session.state === 'hooked' ? fishing.session.tension : null;
@@ -572,22 +592,22 @@ async function start() {
       elapsed=0;
       hud.playing(true);
       input.setActive(true);
-      input.capture();
+      story.land();
+      if(!story.busy)input.capture();
     }
     if(mode==='play'){
       const region=camera.position.x>635?'Ilha Velha':'Bonfim';
       if(locationName.textContent!==region)locationName.textContent=region;
     }
 
-    const showProtagonist = mode === 'play' && !photograph;
+    const showProtagonist = mode === 'play' && !photograph && !mealView;
     const externalView = showProtagonist && protagonist.thirdPerson;
-    protagonist.update(dt, player, showProtagonist, ocean.time, playerBody);
-    if (showProtagonist) playerBody.root.visible = false;
-    const activeCamera = externalView ? protagonist.cameraFor(dt) : mode === 'tour'
+    if (mode !== 'crossing') protagonist.update(dt, player, showProtagonist, ocean.time, playerBody);
+    const activeCamera = mealView ?? (externalView ? protagonist.cameraFor(dt) : mode === 'tour'
       ? autoTour.frame(now, dt)
       : (mode === 'flight' || (mode === 'menu' && pausedFromFlight))
         ? freeFlight.camera
-        : (mode === 'menu' && firstPlay ? showcase.frame(dt) : camera);
+        : (mode === 'menu' && firstPlay ? showcase.frame(dt) : camera));
     updateCoast(activeCamera.position);
     ocean.trackBoat(boat.model.position, boat.renderYaw, boat.speed, boat.model);
     ocean.trackSchool(school.center);
@@ -595,6 +615,7 @@ async function start() {
     ocean.follow(activeCamera);
     ilhaVelha.update(destination===1?{position:boat.ports[1].landing}:activeCamera,
       ocean.uniforms.immersed.value,ocean.time,ocean.uniforms.daylight.value,weather.hour,destination===1);
+    story.update(dt,mode==='play'&&!photograph,activeCamera,ilhaVelha.village);
     shoreline.update(ocean,activeCamera.position);
     beachFauna.update(activeCamera,ocean.time);
     colonies?.selectNear(activeCamera.position,activeCamera);

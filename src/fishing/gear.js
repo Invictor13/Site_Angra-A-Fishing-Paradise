@@ -99,6 +99,12 @@ class FishingGear {
     this.flex = 0;
     this.bendSide = 0;
     this.target = new Vector3();
+    this.gripLeft = new Vector3();
+    this.gripRight = new Vector3();
+    this.shoulder = new Vector3();
+    this.adjust = new Vector3();
+    this.translation = new Vector3();
+    this.rodOrigin = new Vector3();
     this.tipWorld = new Vector3();
     this.release = new Vector3();
     this.cast = null;
@@ -129,7 +135,7 @@ class FishingGear {
 
   hide() {
     this.draw = 0;
-    this.crankRate=this.winding=this.castLoad=this.castFollow=this.releaseFinger=0;
+    this.crankRate=this.winding=this.castLoad=this.castFollow=this.releaseFinger=this.crankRelease=0;
     this.load=0;
     this.rod.visible = false;
     this.bobber.visible = false;
@@ -156,7 +162,32 @@ class FishingGear {
     }
   }
 
-  update(dt, session, ocean, drawn) {
+  fitRod(player) {
+    const view = this.rod.parent;
+    const yaw = (player.aboard ? player.rideYaw : player.yaw) - .32;
+    this.rod.updateWorldMatrix(true,true);
+    this.gripLeft.set(0,.125,.004).applyMatrix4(this.rod.matrixWorld);
+    this.crankKnob.getWorldPosition(this.gripRight);
+    this.translation.set(0,0,0);
+    const base = player.aboard ? player.eye : player.feet;
+    const shoulderY = player.aboard ? player.eye.y - .29 : Math.min(player.feet.y + 1.368, view.position.y - .26);
+    // Project the two grips into reach with one rigid translation. Do this
+    // before sampling the tip, release position and line for the current cast.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let side = -1; side <= 1; side += 2) {
+        this.shoulder.set(base.x + side * .176 * Math.cos(yaw) + .035 * Math.sin(yaw), shoulderY,
+          base.z - side * .176 * Math.sin(yaw) + .035 * Math.cos(yaw));
+        const grip = side < 0 ? this.gripLeft : this.gripRight;
+        this.adjust.copy(grip).add(this.translation).sub(this.shoulder);
+        const length = this.adjust.length();
+        if (length > .497) this.translation.addScaledVector(this.adjust, .497 / length - 1);
+      }
+    }
+    this.rod.getWorldPosition(this.rodOrigin).add(this.translation);
+    this.rod.position.copy(view.worldToLocal(this.rodOrigin));
+  }
+
+  update(dt, session, ocean, drawn, player) {
     ocean.uniforms?.practiceLure?.value.set(0,-10000,0);
     this.draw = MathUtils.clamp(this.draw + dt * (drawn ? 1 / 0.24 : -1 / 0.19), 0, 1);
     if (this.draw <= 0) {
@@ -173,6 +204,7 @@ class FishingGear {
     // landing time. The fishing session retains control of range and timing.
     const t=state==='casting'?elapsed:0;
     const ramp=(a,b)=>MathUtils.smoothstep(t,a,b);
+    this.crankRelease=ramp(0,.29)*(1-ramp(.44,.88));
     const load=this.castLoad=ramp(0,.115)*(1-ramp(.115,.235));
     const follow=this.castFollow=ramp(.16,.32)*(1-ramp(.32,.84));
     this.releaseFinger=ramp(.115,releaseTime)*(1-ramp(.28,.53));
@@ -194,6 +226,7 @@ class FishingGear {
       -.345 + stowed*.10 + pull*.038+.058*load-.031*follow);
     this.rod.rotation.set(pitch - stowed * 0.54 + session.rod.lift * .24,
       -0.09 - session.rod.side * .31-.09*load, -0.12 + sway - stowed * 0.20 - session.rod.side * .13-.1*load+.04*follow);
+    if (player) this.fitRod(player);
     const flex = MathUtils.damp(this.flex, state === 'hooked' ? tension * (.29 + session.surge * .14) : freeLure ? tension * .34 : .18*load, 12, dt);
     const bendSide = freeLure ? session.rod.side : (session.direction ?? 0);
     if (Math.abs(flex - this.flex) > .00015 || Math.abs(bendSide - this.bendSide) > .004) {

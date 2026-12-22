@@ -401,12 +401,12 @@ body.touch-ui .hud-pause-btn { display: inline-flex; }
 
 @media (max-width: 720px), (max-height: 520px), (pointer: coarse) {
   .hotbar {
-    width: min(212px, calc(100% - 120px));
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(252px, calc(100% - 120px));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
     bottom: max(12px, env(safe-area-inset-bottom));
   }
-  .hotbar-slot:nth-child(n+5) { display: none; }
+  .hotbar-slot:nth-child(n+6) { display: none; }
   .corner-label { display: none; }
   .corner-shortcut {
     padding: 9px;

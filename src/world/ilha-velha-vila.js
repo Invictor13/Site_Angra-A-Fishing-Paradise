@@ -1,7 +1,6 @@
 import {Group,Mesh,BoxGeometry,BufferGeometry,Float32BufferAttribute,Color,MeshStandardMaterial,
   InstancedMesh,MeshLambertMaterial,Object3D,PointLight,Vector3,Matrix4,Quaternion,Euler} from 'three';
 import {IslandCollision} from './collision.js';
-import {residents} from './ilha-velha-moradores.js';
 import {randomAt,bedHeight} from './seabed-field.js';
 import {DoubleSide,CanvasTexture,PlaneGeometry,MeshBasicMaterial,SRGBColorSpace,NoColorSpace,RepeatWrapping,TextureLoader,Vector2} from 'three';
 import {clayTiles,fishingNet,ropes,canoe,ageWalls} from './ilha-velha-oficios.js';
@@ -1425,16 +1424,12 @@ export function buildVillage(forest,photos){
   }
   solid.updateMatrixWorld(true);
   const collider=new IslandCollision(solid);
-  const locals=residents(street,rooms.find(r=>r.u===404),height,forest.cottonUrl,forest.residentSource);
-  root.add(locals.mesh);
   function release(group){
     for(const mesh of group.children){mesh.dispose?.();mesh.geometry?.dispose();mesh.material?.dispose();}
   }
   release(solid);
-  return {root,collider,rooms,counter,interaction(camera){
+  return {root,collider,rooms,counter,storyHeight:height,interaction(camera){
     if(!root.visible)return null;
-    const conversation=locals.interaction(camera);
-    if(conversation)return conversation;
     if(camera.position.distanceToSquared(counter)>6.25)return null;
     toward.subVectors(counter,camera.position);
     if(toward.y>0 || toward.y< -1.5)return null;
@@ -1443,7 +1438,6 @@ export function buildVillage(forest,photos){
       return {trade:true,label:'para vender peixe'};
     return null;
   },detail(range,time=0,hour=9,eye){
-    locals.update(root.visible?range:Infinity,time,hour,eye);
     caps.visible=range<145;
     nets.visible=range<120;
     flags.visible=range<140;
@@ -1458,5 +1452,5 @@ export function buildVillage(forest,photos){
       lgt.visible=showLights;
       if(showLights)lgt.intensity=night*32;
     }
-  },dispose(){root.removeFromParent();locals.dispose();colonialLanterns.dispose();villageLife.dispose();sign?.material.map.dispose();release(root);}};
+  },dispose(){root.removeFromParent();colonialLanterns.dispose();villageLife.dispose();sign?.material.map.dispose();release(root);}};
 }

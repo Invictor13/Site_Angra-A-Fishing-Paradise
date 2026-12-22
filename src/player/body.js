@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGps } from './gps.js';
 import asset from '../../modelos/Personagens/pescador-bonfim/pescador-bonfim.glb';
 
 const CLIP_NAMES = [
@@ -447,8 +448,10 @@ export class PlayerBody {
     const visible = mode === 'play' || holdingMapActive;
     this.root.visible = visible;
     if (!visible) {
+      this.tool = '';
       this.compass.visible = false;
       this.handCamera.visible = false;
+      if (this.gps) this.gps.model.visible = false;
       return;
     }
 
@@ -470,8 +473,16 @@ export class PlayerBody {
     const holdingRod = Boolean(!holdingMapActive && gear?.rod?.visible && (slot === 1 || fishing?.session?.controlsRod || gear.draw>0));
     const holdingCompass = Boolean(!holdingMapActive && !holdingRod && slot === 2);
     const holdingCamera = Boolean(!holdingMapActive && !holdingRod && slot === 3);
-    const holdingTool = holdingRod || holdingCompass || holdingCamera || holdingMapActive;
-    const tool=holdingRod?'rod':holdingCompass?'compass':holdingCamera?'camera':holdingMapActive?'map':aboard?'tiller':'';
+    const holdingGps = !holdingMapActive && !holdingRod && slot === 5;
+    const holdingTool = holdingRod || holdingCompass || holdingCamera || holdingGps || holdingMapActive;
+    const tool=holdingRod?'rod':holdingCompass?'compass':holdingCamera?'camera':holdingGps?'gps':holdingMapActive?'map':aboard?'tiller':'';
+    if (this.referenceOnly && !tool && !this.doorReach) {
+      this.tool = '';
+      this.bodyYaw = camYaw;
+      this.compass.visible = this.handCamera.visible = false;
+      if (this.gps) this.gps.model.visible = false;
+      return;
+    }
     if(tool!==this.tool){
       this.tool=tool;
       this.equip=0;
@@ -574,7 +585,7 @@ export class PlayerBody {
 
       this.root.position.set(
         camPos.x - forwardX * backOffset,
-        player.feet.y,
+        player.eye ? Math.min(player.feet.y, camPos.y - 1.65) : player.feet.y,
         camPos.z - forwardZ * backOffset,
       );
       this.root.rotation.set(0, activeYaw, 0);
@@ -604,6 +615,11 @@ export class PlayerBody {
     this.compass.visible = holdingCompass;
     // Hide the rig only for the captured frame without restarting the draw.
     this.handCamera.visible = holdingCamera && !takingPhoto;
+    if (holdingGps) {
+      this.gps ??= createGps(this.scene);
+      this.gps.update(dt, this.camera, chart, drift, bob, lift, lookingDown);
+    }
+    if (this.gps) this.gps.model.visible = holdingGps;
     if(takingPhoto)this.root.visible=false;
 
     // 3. Post-mixer 2-bone skinned arm IK for interactive tools & boat tiller
@@ -707,7 +723,7 @@ export class PlayerBody {
       this.compass.updateMatrixWorld(true);
 
       const guide = chart?.guidance(this.camera);
-      const heading = guide ? guide.yaw : (chart?.heading(this.camera) ?? 0);
+      const heading = guide ? guide.yaw : (chart?.heading(this.camera) ?? Math.atan2(_camFwd.x,-_camFwd.z));
       this.compassNeedle.rotation.y = guide
         ? (guide.arrived ? 0 : -guide.turn)
         : heading;

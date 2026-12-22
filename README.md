@@ -326,7 +326,7 @@ Em água aberta, freie com **Espaço** e pressione **G** para baixar a âncora. 
 
 ## Pesca a partir da margem
 
-Use **1** para selecionar a vara. Da praia, das rochas ou do píer, mire em água aberta e clique ou pressione **F** para arremessar. Durante o arremesso e enquanto a linha estiver na água, o personagem fica parado. Mova o **mouse** para guiar a vara e a isca. Segure o **botão esquerdo** para recolher devagar, mesmo sem peixe. Clique ao receber o sinal de fisgada. Durante a briga, mova a vara contra a corrida e solte o botão se a tensão subir. A barra de tensão indica o risco de ruptura e a segunda barra mostra o fôlego do peixe.
+Use **1** para selecionar a vara. Da praia, das rochas ou do píer, mire em água aberta e clique ou pressione **T** para arremessar. Durante o arremesso e enquanto a linha estiver na água, o personagem fica parado. Mova o **mouse** para guiar a vara e a isca. Segure o **botão esquerdo** para recolher devagar, mesmo sem peixe. Clique ao receber o sinal de fisgada. Durante a briga, mova a vara contra a corrida e solte o botão se a tensão subir. A barra de tensão indica o risco de ruptura e a segunda barra mostra o fôlego do peixe.
 
 O cardume passa entre os apoios e aumenta a chance de mordida nas proximidades da boia. Movimentar a vara enquanto espera também ajuda a atrair os peixes. São seis capturas possíveis, cada uma com peso, arrancadas e janela de fisgada próprios. Carapau, sargo, agulhão, parati, garoupa e robalo — este último um predador de emboscada que ronda a sombra do píer e morde melhor no crepúsculo e depois da chuva.
 
@@ -341,7 +341,9 @@ O cardume passa entre os apoios e aumenta a chance de mordida nas proximidades d
 | G | Baixar ou recolher a âncora |
 | 1–9 | Selecionar um atalho. A vara entra em cena no 1 e é guardada ao escolher um espaço vazio |
 | F | Alternar entre primeira e terceira pessoa |
-| V / Z / N | Agachar / sentar / deitar. Mover-se encerra o descanso |
+| Ctrl esquerdo ou direito | Manter pressionado para agachar e andar abaixado |
+| V / Z / N | Alternar agachamento / sentar / deitar. Mover-se encerra o descanso |
+| 2 / 3 / 5 | Segurar a bússola / câmera / GPS. Marque um destino no mapa (M) para receber orientação |
 | Clique esquerdo / T | Clique para arremessar ou fisgar. Segure para recolher. T também arremessa |
 | C | Mergulhar |
 | Espaço | Pular em terra, subir durante o nado ou frear o barco |
