@@ -51,7 +51,8 @@ export async function loadCast(){
    }
    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));m.material.vertexColors=true;
   });
-  const mixer=new T.AnimationMixer(rig);mixer.clipAction(animations[0]).play();mixer.update(.1);
+  const mixer=new T.AnimationMixer(rig);
+  const idle=mixer.clipAction(animations[0]);idle.play();mixer.update(.1);
   rig.getObjectByName('Head').scale.multiplyScalar(A?1.24:1.13);
   // Accessories are authored in metres, then attached to the idle skeleton.
   rig.updateMatrixWorld(true);
@@ -160,6 +161,11 @@ export async function loadCast(){
    if(L)for(let i=0;i<3;i++)block(body,[0x375c62,cream,0x9e5539][i],-.098,1.149,.222+i*.017,.17,.235,.019,.18);
   }
   root.scale.setScalar(height/(h+.112));
-  return [id,{root,mixer,height}];
+  const bones={};
+  for(const name of ['Head','neck_01','spine_03','spine_02','pelvis',
+   'thigh_l','thigh_r','calf_l','calf_r','foot_l','foot_r',
+   'upperarm_l','upperarm_r','lowerarm_l','lowerarm_r','hand_l','hand_r'])
+   bones[name]=rig.getObjectByName(name);
+  return [id,{root,mixer,height,idle,bones}];
  })));
 }
