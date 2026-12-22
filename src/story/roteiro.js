@@ -18,7 +18,7 @@ window.angraRoteiro = {
     porta:[['victor','É o Bonfim mesmo. Só que essa fechadura… nunca vi uma tão antiga.'],['victor','Trancada. Tem um senhor lá fora. Talvez ele saiba.']],
     fechada:[['victor','Ainda trancada. A chave deve ter uma história também.']],
     mestre:[['mestre','Acordou. O mar devolve todo mundo uma hora ou outra.'],['victor','Senhor, onde é que eu tô? Isso aqui parece o Bonfim, mas…'],['mestre','Parece, né?'],['mestre','Minha vara reserva ficou perto da canoa. Vai buscar que eu te ensino o resto.']],
-    vara:[['victor','Achei! Quer que eu leve a vara aí?'],['mestre','Não. Essa aí é sua. Mira na água aberta e lança. Quando a boia afundar, fisga.'],['mestre','Recolhe devagar. Se a linha esticar demais, dá folga. Quero ver se você tira um peixe daí. Qualquer um serve.']],
+    vara:[['victor','Achei a vara! Levo até você, mestre?'],['mestre','Não. Essa aí é sua. Mira na água aberta e lança. Quando a boia afundar, fisga.'],['mestre','Recolhe devagar. Se a linha esticar demais, dá folga. Quero ver se você tira um peixe daí. Qualquer um serve.']],
     dica:[['mestre','Mira na água aberta, longe da pedra. Quando a boia afundar de vez, fisga.']],
     dicas:[
       'Mestre: “Boia quieta demais? Recolhe e lança de novo, um pouco mais longe.”',
