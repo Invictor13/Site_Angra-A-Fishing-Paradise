@@ -162,6 +162,7 @@ async function start() {
     touchControls?.sync({ mode });
     document.body.classList.add('modal-open');
     audio.quiet();
+    audio.paper();
     clock.sync();
     openFn();
   }
@@ -434,6 +435,7 @@ async function start() {
       if (!rodActive) player.look(look);
       const commands = input.commands();
       if (commands.journal) {
+        audio.paper();
         story.journal();
         return;
       }
@@ -529,6 +531,28 @@ async function start() {
         story.catchFish(fishing.session.fish);
       }
       audio.update(ocean.time, fishing.session, depth, player.pace, dive);
+      {
+        const h = player.feet.y - ocean.seaLevel;
+        const ilhaVelhaAqui = player.feet.x > 635;
+        const surface = boat.aboard ? 'madeira'
+          : player.mode === 'wade' || player.mode === 'swim' ? 'agua'
+          : h < 1.1 ? 'areia'
+          : ilhaVelhaAqui ? (h > 30 ? 'pedra' : 'mata')
+          : 'pedra';
+        audio.ambience(dt, {
+          surface,
+          pace: boat.aboard ? 0 : player.pace,
+          grounded: player.grounded || boat.aboard,
+          verticalVelocity: player.verticalVelocity || 0,
+          swimming: player.swimming,
+          submerged: dive.submerged,
+          sea: boat.aboard ? 1 : Math.max(0, Math.min(1, 1.15 - h / 16)),
+          forest: ilhaVelhaAqui ? (h > 2 ? 1 : .45) : .35,
+          daylight: ocean.uniforms.daylight.value,
+          rain: ocean.uniforms.rain.value,
+          gust: weather.uniforms.gust?.value ?? 0,
+        });
+      }
       if(journal.chart?.target)journal.chart.update();
       const pitch = camera.rotation.x;
       const speaking=story.busy;
@@ -585,7 +609,10 @@ async function start() {
       oceanTime: ocean.time,
       takingPhoto: photograph,
     });
-    if(mode==='crossing')audio.update(ocean.time,fishing.session,0,0,dive);
+    if(mode==='crossing'){audio.update(ocean.time,fishing.session,0,0,dive);
+      audio.ambience(dt,{surface:'madeira',pace:0,grounded:true,verticalVelocity:0,swimming:false,
+        submerged:false,sea:1,forest:.2,daylight:ocean.uniforms.daylight.value,
+        rain:ocean.uniforms.rain.value,gust:weather.uniforms.gust?.value ?? 0});}
     if(mode==='crossing' && trip.frame(now,dt,!destination || (ilhaVelha.ready && ilhaVelha.village))){
       destination=null;
       mode='play';
