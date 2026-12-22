@@ -606,6 +606,25 @@ function makeMushroomClusterGeo() {
   return geo;
 }
 
+// Muda / samambaia baixa (espécie nova 2026-12-22, catálogo Natureza:
+// arbustos/muda-samambaia) — card cruzado baixo com a textura da samambaia,
+// preenchendo o sub-bosque baixo entre a rasteira e os arbustos.
+function makeSeedlingGeo() {
+  const pos = [], uv = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * PI + 0.32;
+    const hw = 0.34 + (i % 2) * 0.08, h = 0.52 + (i % 2) * 0.16;
+    const dx = cos(a) * hw, dz = sin(a) * hw, rx = -sin(a) * 0.10, rz = cos(a) * 0.10;
+    pushQuadUV(pos, uv, [-dx, -0.02, -dz], [dx, -0.02, dz], [dx + rx, h * 0.6, dz + rz], [-dx + rx, h * 0.6, -dz + rz], 0.08, 0.05, 0.92, 0.62);
+    pushQuadUV(pos, uv, [-dx + rx, h * 0.6, -dz + rz], [dx + rx, h * 0.6, dz + rz], [dx - rx * 0.4, h, dz - rz * 0.4], [-dx - rx * 0.4, h, -dz - rz * 0.4], 0.08, 0.62, 0.92, 1);
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // Low creeping groundcover dome (used for rabo-de-gato & silver-striped peperomia)
 function makeLowCarpetGeo(height = 0.44, halfW = 0.62) {
   const pos = [], uv = [];
@@ -1290,7 +1309,7 @@ export function buildForestTrails(forest, maps) {
 
   const steps = [], cobbles = [], boulders = [], logs = [], mushrooms = [], shelfFungi = [];
   const groundcovers = [], calatheas = [], ferns = [], shrubs = [], rabos = [], peperomias = [], blues = [];
-  const xaxims = [], jucaras = [], taquaras = [], medTrees = [], bigTrees = [], blazes = [], dustPts = [];
+  const xaxims = [], jucaras = [], taquaras = [], medTrees = [], bigTrees = [], blazes = [], dustPts = [], seedlings = [];
 
   // 1) Trail framing pass (dormentes & dirt bed stay 100% clear!)
   for (let ti = 0; ti < trails.length; ti++) {
@@ -1310,13 +1329,13 @@ export function buildForestTrails(forest, maps) {
 
         // Dense creeping groundcover carpet right along the trail border
         if (!boardwalkOnly) {
-          const gCount = 2 + floor(rnd(12 + side) * 2.6);
+          const gCount = 4 + floor(rnd(12 + side) * 3.4);
           for (let k = 0; k < gCount; k++) {
             const sp2 = powClamp(rnd(14 + k), 0, 1);
-            const off = side * (halfBase + 0.34 + sp2 * sp2 * 4.8);
+            const off = side * (halfBase + 0.30 + Math.pow(sp2, 1.6) * 3.4);
             const gx = sp.x + sp.rx * off + sp.tx * (rnd(16 + k) - 0.5) * 2.2;
             const gz = sp.z + sp.rz * off + sp.tz * (rnd(18 + k) - 0.5) * 2.2;
-            if (!isPlaceable(gx, gz, halfBase + 0.30, 1.0)) continue;
+            if (!isPlaceable(gx, gz, halfBase + 0.26, 1.0)) continue;
             const gy = sea + (survey(gx, gz) ?? sp.h) - 0.04;
             const roll = rnd(23 + k);
             if (roll < 0.42) groundcovers.push({ x: gx, y: gy, z: gz, ry: rnd(20 + k) * PI * 2, s: 0.52 + rnd(22 + k) * 0.72, tint: 0.84 + rnd(24 + k) * 0.28 });
@@ -1324,7 +1343,7 @@ export function buildForestTrails(forest, maps) {
             else rabos.push({ x: gx, y: gy + 0.01, z: gz, ry: rnd(20 + k) * PI * 2, s: 0.68 + rnd(22 + k) * 0.62, tint: 0.88 + rnd(24 + k) * 0.22 });
           }
           // Extra lush groundcover in humid shaded corners (replaces untextured 3D Dichorisandra)
-          if (rnd(33 + side) < 0.20) {
+          if (rnd(33 + side) < 0.42) {
             const off = side * (halfBase + 0.75 + rnd(34 + side) * 2.4);
             const dx = sp.x + sp.rx * off, dz = sp.z + sp.rz * off;
             if (isPlaceable(dx, dz, halfBase + 0.65, 1.0)) {
@@ -1332,6 +1351,15 @@ export function buildForestTrails(forest, maps) {
               if (rnd(37 + side) < 0.5) peperomias.push({ x: dx, y: gy, z: dz, ry: rnd(35 + side) * PI * 2, s: 0.72 + rnd(36 + side) * 0.52, tint: 0.88 + rnd(38 + side) * 0.20 });
               else rabos.push({ x: dx, y: gy, z: dz, ry: rnd(35 + side) * PI * 2, s: 0.74 + rnd(36 + side) * 0.50, tint: 0.88 + rnd(38 + side) * 0.20 });
             }
+          }
+        }
+        // Mudas e samambaia baixa (espécie nova 2026-12-22) coladas na borda
+        if (!boardwalkOnly && rnd(130 + side) < 0.55) {
+          const off = side * (halfBase + 0.55 + powClamp(rnd(131 + side), 0, 1) * 2.6);
+          const mx = sp.x + sp.rx * off + sp.tx * (rnd(132 + side) - 0.5) * 2.0;
+          const mz = sp.z + sp.rz * off + sp.tz * (rnd(133 + side) - 0.5) * 2.0;
+          if (isPlaceable(mx, mz, halfBase + 0.45, 1.0)) {
+            seedlings.push({ x: mx, y: sea + (survey(mx, mz) ?? sp.h) - 0.03, z: mz, ry: rnd(134 + side) * PI * 2, s: 0.7 + rnd(135 + side) * 0.7, tint: 0.84 + rnd(136 + side) * 0.28 });
           }
         }
         // Clustered Atlantic Forest mushrooms tucked in damp shaded borders
@@ -1490,28 +1518,32 @@ export function buildForestTrails(forest, maps) {
     const [u, v] = toSurveyUV(wx, wz, O, F);
     if (u > 378 && u < 542 && v > 52 && v < 158) return false;
     if (distToRiverChannel(u, v) < 2.2) return false;
-    if (distToForestTrail(u, v) < 2.4) return false;
+    if (distToForestTrail(u, v) < 2.0) return false;
     return true;
   };
-  for (let v = 64; v <= 445; v += 6.2) {
-    for (let u = 28; u <= 764; u += 6.2) {
+  for (let v = 64; v <= 445; v += 4.6) {
+    for (let u = 28; u <= 764; u += 4.6) {
       const rnd = k => randomAt(Math.round(u * 3) + 17, Math.round(v * 5) + k, 977);
       const [wx, wz] = toWorldXZ(u + (rnd(1) - 0.5) * 5.6, v + (rnd(2) - 0.5) * 5.6, O, F);
       if (!isIslandForestSoil(wx, wz)) continue;
       const h = survey(wx, wz) ?? 0;
       const grove = noise(wx * 0.05, wz * 0.05, 983);
 
-      const subCount = 3 + floor(rnd(4) * (2.6 + grove * 2.4));
+      const [cu, cv] = toSurveyUV(wx, wz, O, F);
+      const dTrailCell = distToForestTrail(cu, cv);
+      const trailBoost = dTrailCell < 8 ? 4 : dTrailCell < 18 ? 2 : 0;
+      const subCount = 5 + trailBoost + floor(rnd(4) * (3.4 + grove * 3.0));
       for (let k = 0; k < subCount; k++) {
-        const sx = wx + (rnd(10 + k) - 0.5) * 6.0, sz = wz + (rnd(16 + k) - 0.5) * 6.0;
+        const sx = wx + (rnd(10 + k) - 0.5) * 4.8, sz = wz + (rnd(16 + k) - 0.5) * 4.8;
         if (!isIslandForestSoil(sx, sz)) continue;
         const sy = sea + (survey(sx, sz) ?? h);
         const pick = rnd(22 + k);
-        if (pick < 0.24) groundcovers.push({ x: sx, y: sy - 0.05, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.60 + rnd(34 + k) * 0.82, tint: 0.84 + rnd(40 + k) * 0.30 });
-        else if (pick < 0.42) peperomias.push({ x: sx, y: sy - 0.03, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.70 + rnd(34 + k) * 0.72, tint: 0.86 + rnd(40 + k) * 0.24 });
-        else if (pick < 0.54 && grove > 0.42) rabos.push({ x: sx, y: sy - 0.03, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.72 + rnd(34 + k) * 0.68, tint: 0.88 + rnd(40 + k) * 0.22 });
-        else if (pick < 0.68) calatheas.push({ x: sx, y: sy - 0.05, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.78 + rnd(34 + k) * 0.65, tint: 0.82 + rnd(40 + k) * 0.30 });
-        else if (pick < 0.84) ferns.push({ x: sx, y: sy - 0.04, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.74 + rnd(34 + k) * 0.70, tint: 0.84 + rnd(40 + k) * 0.30 });
+        if (pick < 0.30) groundcovers.push({ x: sx, y: sy - 0.05, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.60 + rnd(34 + k) * 0.82, tint: 0.84 + rnd(40 + k) * 0.30 });
+        else if (pick < 0.50) peperomias.push({ x: sx, y: sy - 0.03, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.70 + rnd(34 + k) * 0.72, tint: 0.86 + rnd(40 + k) * 0.24 });
+        else if (pick < 0.62) rabos.push({ x: sx, y: sy - 0.03, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.72 + rnd(34 + k) * 0.68, tint: 0.88 + rnd(40 + k) * 0.22 });
+        else if (pick < 0.74) seedlings.push({ x: sx, y: sy - 0.03, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.7 + rnd(34 + k) * 0.7, tint: 0.84 + rnd(40 + k) * 0.28 });
+        else if (pick < 0.84) calatheas.push({ x: sx, y: sy - 0.05, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.78 + rnd(34 + k) * 0.65, tint: 0.82 + rnd(40 + k) * 0.30 });
+        else if (pick < 0.94) ferns.push({ x: sx, y: sy - 0.04, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.74 + rnd(34 + k) * 0.70, tint: 0.84 + rnd(40 + k) * 0.30 });
         else shrubs.push({ x: sx, y: sy - 0.06, z: sz, ry: rnd(28 + k) * PI * 2, s: 0.72 + rnd(34 + k) * 0.98, tint: 0.80 + rnd(40 + k) * 0.34 });
       }
       if (rnd(46) < 0.14 && h < 38) {
@@ -1547,25 +1579,43 @@ export function buildForestTrails(forest, maps) {
   const cTmp = new Color();
   const interactiveMats = [];
 
-  function spawn(name, geo, mat, list, applyFn, castShadow = false, depthMat = null) {
+  // Culling por trecho (2026-12-22): listas grandes são fatiadas em células
+  // de 64 m; cada fatia tem boundingSphere própria (frustum culling real) e
+  // some por distância no tick — o adensamento não vira custo permanente.
+  const cullChunks = [];
+  function spawn(name, geo, mat, list, applyFn, castShadow = false, depthMat = null, maxDist = 175) {
     if (!list.length) { geo.dispose(); mat?.dispose?.(); return null; }
     track(geo); track(mat);
-    const im = new InstancedMesh(geo, mat, list.length);
-    im.name = name;
-    im.castShadow = castShadow;
-    im.receiveShadow = true;
-    if (castShadow && depthMat) im.customDepthMaterial = depthMat;
-    for (let i = 0; i < list.length; i++) {
-      applyFn(list[i], obj, cTmp);
-      obj.updateMatrix();
-      im.setMatrixAt(i, obj.matrix);
-      if (list[i].tint !== undefined) im.setColorAt(i, cTmp);
+    const buckets = new Map();
+    for (const p of list) {
+      const key = list.length > 240 ? Math.floor(p.x / 64) + ':' + Math.floor(p.z / 64) : 'all';
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(p);
     }
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.computeBoundingSphere();
-    group.add(im);
-    return im;
+    let first = null;
+    for (const chunk of buckets.values()) {
+      const im = new InstancedMesh(geo, mat, chunk.length);
+      im.name = name;
+      im.castShadow = castShadow;
+      im.receiveShadow = true;
+      if (castShadow && depthMat) im.customDepthMaterial = depthMat;
+      let cx = 0, cz = 0;
+      for (let i = 0; i < chunk.length; i++) {
+        applyFn(chunk[i], obj, cTmp);
+        obj.updateMatrix();
+        im.setMatrixAt(i, obj.matrix);
+        if (chunk[i].tint !== undefined) im.setColorAt(i, cTmp);
+        cx += chunk[i].x; cz += chunk[i].z;
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.userData.cull = { x: cx / chunk.length, z: cz / chunk.length, maxDist };
+      cullChunks.push(im);
+      group.add(im);
+      if (!first) first = im;
+    }
+    return first;
   }
 
   spawn('Ilha Velha · Dormentes da Trilha', makeTimberStepGeo(), makeStaticMat('ilha-trail-step-v6'), steps,
@@ -1610,6 +1660,12 @@ export function buildForestTrails(forest, maps) {
     interactiveMats.push(m);
     spawn('Ilha Velha · Samambaias Nativas', makeFernRosetteGeo(), m, ferns,
       (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+  }
+  if (fernTex && seedlings.length) {
+    const m = makeInteractiveFoliageMat(fernTex, 0.024, 1.95, 0.40, 'ilha-mat-muda-samambaia-v1', 0.42);
+    interactiveMats.push(m);
+    spawn('Ilha Velha · Mudas e Samambaia Baixa', makeSeedlingGeo(), m, seedlings,
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 120);
   }
   if (shrubTex) {
     const m = makeInteractiveFoliageMat(shrubTex, 0.026, 1.40, 0.34, 'ilha-mat-shrub-v6', 0.42);
@@ -1704,6 +1760,13 @@ export function buildForestTrails(forest, maps) {
   }
 
   group.tick = (time, daylight, eye) => {
+    if (eye) {
+      for (const im of cullChunks) {
+        const c = im.userData.cull;
+        const dx = c.x - eye.x, dz = c.z - eye.z;
+        im.visible = dx * dx + dz * dz < (c.maxDist + 46) * (c.maxDist + 46);
+      }
+    }
     for (let i = 0; i < interactiveMats.length; i++) {
       interactiveMats[i].userData.clock.value = time;
       if (eye) interactiveMats[i].userData.player.value.copy(eye);

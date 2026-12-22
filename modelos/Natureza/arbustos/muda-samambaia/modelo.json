@@ -1,0 +1,14 @@
+{
+  "id": "muda-samambaia",
+  "nome": "Muda e Samambaia Baixa",
+  "categoria": "arbustos",
+  "arquivo": null,
+  "procedural": "card cruzado em makeSeedlingGeo() — src/world/ilha-velha-trilhas.js, textura samambaia-xaxim.png",
+  "alturaMetros": 0.6,
+  "alturaAlvoNoJogo": 0.6,
+  "origem": "base",
+  "triangulos": 36,
+  "sombra": false,
+  "distanciaMaxima": 120,
+  "substitui": "nada — espécie nova do sub-bosque baixo (2026-12-22)"
+}

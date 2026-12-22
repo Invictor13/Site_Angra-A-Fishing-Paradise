@@ -17,6 +17,7 @@ import amendoeiraMeta from '../../../modelos/Natureza/arvores/amendoeira/modelo.
 import manacaMeta from '../../../modelos/Natureza/arvores/manaca/modelo.json';
 import restingaMeta from '../../../modelos/Natureza/arbustos/restinga/modelo.json';
 import heliconiaMeta from '../../../modelos/Natureza/arbustos/heliconia/modelo.json';
+import mudaSamambaiaMeta from '../../../modelos/Natureza/arbustos/muda-samambaia/modelo.json';
 import tufoGramaMeta from '../../../modelos/Natureza/gramas/tufo-grama/modelo.json';
 import pedraPraiaMeta from '../../../modelos/Natureza/pedras/pedra-praia/modelo.json';
 import pedraGranitoMeta from '../../../modelos/Natureza/pedras/pedra-granito/modelo.json';
@@ -26,7 +27,7 @@ import pedraGranitoMeta from '../../../modelos/Natureza/pedras/pedra-granito/mod
  * Metadados são importados diretamente dos `modelo.json` em `modelos/Natureza/`.
  */
 export const NATUREZA = new Map([
-  ['bananeira', { asset: bananeiraAsset, meta: { ...bananeiraMeta, usarTint: false, materialCompartilhado: false } }],
+  ['bananeira', { asset: bananeiraAsset, meta: { ...bananeiraMeta, usarTint: true, materialCompartilhado: false } }],
   ['palmeira', { asset: palmeiraAsset, meta: { ...palmeiraMeta, usarTint: true, materialCompartilhado: true } }],
   ['coqueiro-fronde', { asset: coqueiroFrondeAsset, meta: { id: 'coqueiro-fronde', alturaMetros: 1, alturaAlvoNoJogo: 1, usarTint: true, materialCompartilhado: true } }],
   ['arvore-copa', { asset: arvoreCopaAsset, meta: { ...arvoreCopaMeta, usarTint: true, materialCompartilhado: true } }],
@@ -38,6 +39,8 @@ export const NATUREZA = new Map([
   ['tufo-grama-bonfim', { asset: tufoGramaAsset, meta: { id: 'tufo-grama-bonfim', alturaMetros: 0.22, alturaAlvoNoJogo: 0.22, usarTint: true, materialCompartilhado: false } }],
   ['pedra-praia', { asset: pedraPraiaAsset, meta: { ...pedraPraiaMeta, usarTint: true, materialCompartilhado: true } }],
   ['pedra-granito', { asset: pedraGranitoAsset, meta: { ...pedraGranitoMeta, usarTint: true, materialCompartilhado: true } }],
+  // Espécie procedural (card cruzado em ilha-velha-trilhas.js) — sem GLB, registrada p/ catálogo.
+  ['muda-samambaia', { asset: null, meta: { ...mudaSamambaiaMeta, usarTint: true, materialCompartilhado: true } }],
 ]);
 
 /** Mapeamento dos IDs legados usados nos geradores de distribuição para os IDs oficiais do catálogo. */
