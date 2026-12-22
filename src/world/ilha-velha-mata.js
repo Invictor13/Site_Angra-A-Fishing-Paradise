@@ -354,7 +354,7 @@ export class IslandForest{
       if(!(h>.08))continue;
       const dx=x-this.origin.x,dz=z-this.origin.z;
       const u=429-F.z*dx+F.x*dz,v=46+F.x*dx+F.z*dz;
-      if(riverBank(u,v) || onTrail(u,v,3.6))continue;
+      if(riverBank(u,v) || onTrail(u,v,2.0))continue; // 2026-12-22: mata encosta na trilha (era 3.6)
       const slope=Math.hypot(this.survey(x+2,z)-this.survey(x-2,z),
         this.survey(x,z+2)-this.survey(x,z-2))*.25;
       const sand=this.survey(x,z,null,true);
@@ -441,8 +441,29 @@ export class IslandForest{
       else if(h<4 || rnd(4)>.51+.43*grove-.19*slope)kind='scrub';
       else kind='tree';
       const scale=.66+.69*rnd(5);
-      plants.push({x,z,y:this.sea+h-.13,kind,scale,angle:rnd(6)*6.283,
-        tint:new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8))});
+      // Bananeira: tint por instância perto do branco-oliva (variação sem
+      // deslocar o matiz da textura de foto já harmonizada no carregador).
+      const tint=kind==='banana'
+        ? new Color(.80+.20*rnd(7),.86+.14*rnd(8),.72+.20*rnd(11))
+        : new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8));
+      plants.push({x,z,y:this.sea+h-.13,kind,scale,angle:rnd(6)*6.283,tint});
+      // Tapete rasteiro da mata (2026-12-22): tufos de grama/sombra no chão
+      // da floresta, densos perto das trilhas e ralos longe delas.
+      if(!village && h>1.6 && slope<.62 && sand<.30){
+        const dTrail=distToForestTrail(u,v);
+        const nTufo=dTrail<9?3:dTrail<20?2:1;
+        for(let g=0;g<nTufo;g++){
+          if(rnd(90+g)>.82)continue;
+          const gx=x+(rnd(93+g)-.5)*3.6,gz=z+(rnd(96+g)-.5)*3.6;
+          const gdx=gx-this.origin.x,gdz=gz-this.origin.z;
+          if(onTrail(429-F.z*gdx+F.x*gdz,46+F.x*gdx+F.z*gdz,1.35))continue;
+          const gh=this.survey(gx,gz);
+          if(!(gh>1.4))continue;
+          plants.push({x:gx,z:gz,y:this.sea+gh-.04,kind:'grass',scale:.9+.7*rnd(99+g),
+            angle:rnd(102+g)*6.283,
+            tint:new Color().setHSL(.21+.05*rnd(105+g),.40,.50+.20*rnd(108+g))});
+        }
+      }
       if(kind==='tree' && rnd(9)<.72){
         const cx=x+.9,cz=z+.75;
         const cdx=cx-this.origin.x,cdz=cz-this.origin.z;
@@ -482,8 +503,7 @@ export class IslandForest{
         const {x,y,z,kind}=plant;
         const d=(x-eye.x)**2+(z-eye.z)**2+(y-eye.y)**2;
         if(kind==='scrub' && d>125**2 || kind==='banana' && d>145**2 || kind==='palm' && d>380**2)continue;
-        if((kind==='grass' || kind==='restinga') && d>88**2)continue;
-    if(kind==='grass')continue;
+        if(kind==='grass' && d>62**2 || kind==='restinga' && d>88**2)continue;
         if(kind==='tree' && d>380**2 && plant.scale<.85)continue;
         const lod=(kind==='grass' || kind==='restinga')?(d<45**2?0:1):(d<(kind==='palm'?85:kind==='tree'?65:52)**2?0:kind==='tree' && d>150**2?2:1);
         const key=kind+lod;

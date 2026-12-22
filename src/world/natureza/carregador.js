@@ -1,4 +1,4 @@
-import { DoubleSide, Matrix4, MeshDepthMaterial, RGBADepthPacking } from 'three';
+import { DoubleSide, Matrix4, MeshDepthMaterial, MeshLambertMaterial, RGBADepthPacking } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NATUREZA, resolveNatureId } from './registro.js';
@@ -63,7 +63,7 @@ function splitSceneIntoParts(scene, meta) {
   void invRoot;
 
   const parts = [];
-  for (const [material, geos] of buckets) {
+  for (let [material, geos] of [...buckets]) {
     if (!geos.length) continue;
     const geometria = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
     if (geos.length > 1) for (const g of geos) g.dispose();
@@ -74,10 +74,17 @@ function splitSceneIntoParts(scene, meta) {
       material.needsUpdate = true;
     }
     if (meta?.id === 'bananeira' && !meta?.materialCompartilhado) {
-      material.metalness = 0.0;
-      material.roughness = Math.max(material.roughness ?? 0.85, 0.84);
+      // Harmonização 2026-12-22: mesmo padrão Lambert da mata (sem PBR destoante).
+      const lambert = new MeshLambertMaterial({
+        name: material.name, map: material.map ?? null,
+        color: material.color?.clone?.() ?? undefined,
+        side: material.side ?? DoubleSide,
+        alphaTest: material.alphaTest ?? 0,
+        transparent: material.transparent ?? false,
+      });
+      buckets.delete(material); buckets.set(lambert, geos);
+      material = lambert;
       if (material.name === 'FolhaMat') {
-        material.roughness = 0.90;
         material.onBeforeCompile = shader => {
           shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
             #include <begin_vertex>
@@ -87,15 +94,22 @@ function splitSceneIntoParts(scene, meta) {
           `);
           shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
             #include <map_fragment>
-            // Boost leaf vein contrast and match the deeper olive-forest green of Ilha Velha
+            // Harmonização 2026-12-22: folha no verde-oliva natural da mata.
+            // Dessatura forte, escurece e quebra a uniformidade do close macro
+            // com manchas, sombra entre nervuras e bordas secas por ruído no UV.
             float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-            diffuseColor.rgb = clamp(diffuseColor.rgb + (diffuseColor.rgb - lum) * 0.65, 0.0, 1.0);
-            float gLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 desat = mix(vec3(gLum), diffuseColor.rgb, 0.62);
-            diffuseColor.rgb = desat * vec3(0.42, 0.50, 0.34);
+            vec3 desat = mix(vec3(lum), diffuseColor.rgb, 0.38);
+            diffuseColor.rgb = desat * vec3(0.34, 0.44, 0.27);
+            vec2 fuv = vMapUv;
+            float mancha = sin(fuv.x * 37.0 + sin(fuv.y * 23.0) * 2.1) * sin(fuv.y * 41.0 + sin(fuv.x * 17.0) * 1.7);
+            diffuseColor.rgb *= 0.90 + 0.10 * mancha;
+            float nervura = 0.92 + 0.08 * sin(fuv.x * 220.0);
+            diffuseColor.rgb *= nervura;
+            float bordaSeca = smoothstep(0.86, 1.0, abs(fuv.x - 0.5) * 2.0) * (0.5 + 0.5 * mancha);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.24, 0.10), bordaSeca * 0.45);
           `);
         };
-        material.customProgramCacheKey = () => 'bananeira-folha-mata-v1';
+        material.customProgramCacheKey = () => 'bananeira-folha-mata-v2';
       }
     }
     if ((meta?.id === 'tufo-grama' || meta?.id === 'tufo-grama-bonfim') && !meta?.materialCompartilhado) {
