@@ -226,10 +226,50 @@ class Protagonist {
     movement.resting = this.posture === 'sit' || this.posture === 'lie' ? this.posture : '';
   }
 
-  visibility(active, external, swimming) {
+  attachFishingArm(source) {
+    source.root.removeFromParent();
+    source.referenceOnly = true;
+    this.rightArm = this.root.getObjectByName('Pele_•_braço_e_mãoR');
+    this.leftArm = this.root.getObjectByName('Pele_•_braço_e_mãoL');
+    this.leftSkin = this.leftArm.material;
+    const skin = source.root.getObjectByName('Pescador_Pele_Mesh');
+    // Both arms share the guide skeleton. Exclude the legs from the fishing view.
+    const geometry = skin.geometry.clone();
+    const armBones = skin.skeleton.bones.map(b =>
+      /^(UpperArm|Forearm|Hand|Thumb|Index|Middle|Ring|Pinky)\d*_[LR]$/.test(b.name));
+    const indices = geometry.index.array;
+    const triangles = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      if (armBones[geometry.attributes.skinIndex.getX(indices[i])])
+        triangles.push(indices[i], indices[i+1], indices[i+2]);
+    }
+    geometry.setIndex(triangles);
+    this.guideSkin = skin;
+    const arm = this.fishingArm = skin.clone(false);
+    arm.name = 'FishingArms';
+    arm.material = this.leftSkin.clone();
+    arm.material.vertexColors = false;
+    arm.material.color.multiply(new Color().fromBufferAttribute(this.leftArm.geometry.attributes.color, 0));
+    arm.geometry = geometry;
+    arm.visible = false;
+    arm.matrixAutoUpdate = false;
+    source.scene.add(arm);
+  }
+
+  visibility(active, external, swimming, fishing = false) {
     this.root.visible = active;
     for (const part of this.headMeshes) part.visible = external;
     for (const part of this.swimMeshes) part.visible = external || !swimming;
+    if (this.fishingArm) {
+      const useArm = active && !external && fishing;
+      this.rightArm.visible = !useArm;
+      this.leftArm.visible = !useArm;
+      this.fishingArm.visible = useArm;
+      if (useArm) {
+        this.fishingArm.matrix.copy(this.guideSkin.matrixWorld);
+        this.fishingArm.matrixWorldNeedsUpdate = true;
+      }
+    }
   }
 
   // Anatomical right, up the spine, and out of the chest. The GLB faces +Z.
@@ -396,7 +436,7 @@ class Protagonist {
 
   update(dt, player, active, now, source, paused = false) {
     const swimming = player.swimming && !player.aboard;
-    this.visibility(active, this.thirdPerson, swimming);
+    this.visibility(active, this.thirdPerson, swimming, source?.tool === 'rod' && source.root.visible);
     if (!active) { this.state = ''; return; }
     const tool = source?.tool || '';
     const pose = player.aboard ? 'boat' : swimming ? 'swim' : !player.grounded ? 'air'

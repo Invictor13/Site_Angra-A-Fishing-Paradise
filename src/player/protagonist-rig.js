@@ -233,6 +233,20 @@ export class ProtagonistLimb {
       }
       reader.updateMatrixWorld(true);
     }
+    if (tool === 'rod' && this.side === 'L' && source.equip >= 1) {
+      // Pivot the wrist around the cork, keeping the grip fixed as the rod tilts.
+      const grip = index.set(0,.125,.004).applyMatrix4(source.gear.rod.matrixWorld);
+      for (let pass = 0; pass < 4; pass++) {
+        solve(this.arm, target, pole, upperDorsal, dorsal);
+        const flex = along.angleTo(lower);
+        if (flex <= .49) break;
+        pivot.setFromUnitVectors(along, lower.normalize());
+        correction.identity().slerp(pivot, 1 - .48 / flex);
+        target.sub(grip).applyQuaternion(correction).add(grip);
+        along.applyQuaternion(correction);
+        dorsal.applyQuaternion(correction);
+      }
+    }
     this.armTo(target, pole, along, dorsal, upperDorsal);
     this.curl(tool, gesture, offCrank);
   }

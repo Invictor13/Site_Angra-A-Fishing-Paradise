@@ -120,9 +120,8 @@ async function start() {
     loadProtagonist(scene, camera, collision),
   ]);
   underwater.shadeScene(protagonist.root);
-  // Retain the guide rig exclusively for the player's grip targets.
-  playerBody.root.removeFromParent();
-  playerBody.referenceOnly = true;
+  protagonist.attachFishingArm(playerBody);
+  underwater.shadeScene(protagonist.fishingArm);
   const story=await opening({scene,boat,collision,chapel,player,markers});
   const trip=crossing(boat,player,protagonist,camera,weather);
   let destination=null;
