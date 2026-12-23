@@ -63,10 +63,10 @@ async function test(){
   assert(gear.target.distanceTo(new Vector3(0,0,-10))<1e-5);
   session.state='idle';
   const hand=body.bones.get('Hand_R');
-  const socket=new Vector3(-.017,.085,-.028);
+  const socket=new Vector3(-.016,.085,-.028);
   const previousGrip=hand.quaternion.clone();
-  for(let i=0;i<100;i++){
-    session.reeling=i<75;
+  for(let i=0;i<145;i++){
+    session.reeling=i<120;
     gear.update(1/60,session,{time:i/60},true);
     advance(1);
     if(!i)assert(gear.crankRate>0 && gear.crankRate<3);

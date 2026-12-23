@@ -19,9 +19,8 @@ async function test() {
   player.pitch = 0;
   const gear = await loadFishingGear(scene,camera);
   const guide = await loadPlayerBody(scene,camera,gear,null);
-  guide.root.removeFromParent();
-  guide.referenceOnly = true;
   const hero = await loadProtagonist(scene,camera,collision);
+  hero.attachFishingArm(guide);
   const session = {state:'idle',tension:0,rod:{lift:0,side:0}};
   const ocean = {time:0,uniforms:{}};
   const dt = 1/60;
@@ -38,6 +37,22 @@ async function test() {
     }
     hero.root.updateMatrixWorld(true);
   }
+  advance(40, 1);
+  assert(hero.fishingArm.visible && !hero.rightArm.visible);
+  assert.equal(hero.fishingArm.skeleton, guide.root.getObjectByName('Pescador_Pele_Mesh').skeleton);
+  assert(!hero.leftArm.visible);
+  const bones = new Set(Array.from(hero.fishingArm.geometry.index.array, i =>
+    hero.fishingArm.skeleton.bones[hero.fishingArm.geometry.attributes.skinIndex.getX(i)].name));
+  assert(bones.has('Hand_L') && bones.has('Hand_R'));
+  hero.thirdPerson = true;
+  advance(1, 1);
+  assert(!hero.fishingArm.visible && hero.rightArm.visible && hero.leftArm.visible);
+  hero.thirdPerson = false;
+  advance(1, 1);
+  assert(hero.fishingArm.visible && !hero.rightArm.visible);
+  advance(40, 0);
+  assert(!hero.fishingArm.visible && hero.rightArm.visible);
+  assert.equal(hero.leftArm.material, hero.leftSkin);
   const iris = hero.eyeParts.find(part => part.morphTargetDictionary.OlharEsquerda !== undefined);
   assert(iris && hero.mouthParts.length);
   hero.nextBlink = ocean.time;
@@ -110,6 +125,11 @@ async function test() {
         player.pitch = pitch;
         advance(32,slot);
         for (const s of slot === 2 ? ['R'] : ['L','R']) {
+          if (slot === 1 && !external) {
+            assert(hero.fishingArm.visible && !hero.leftArm.visible && !hero.rightArm.visible);
+            const axis = name => new Vector3(0,1,0).transformDirection(guide.bones.get(name+'_'+s).matrixWorld);
+            assert(axis('Hand').angleTo(axis('Forearm')) < .5, 'flexão em primeira pessoa '+s);
+          }
           const wrist = position('Mao'+s);
           const palm = position('Indicador1'+s).add(position('Minimo1'+s)).multiplyScalar(.5).sub(wrist);
           const forearm = wrist.clone().sub(position('Antebraco'+s));
