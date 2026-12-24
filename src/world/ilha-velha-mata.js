@@ -1,6 +1,7 @@
-import {BufferGeometry,Color,DoubleSide,Float32BufferAttribute,
-  InstancedMesh,MeshLambertMaterial,Object3D,TextureLoader,SRGBColorSpace,
-  MeshDepthMaterial,RGBADepthPacking} from 'three';
+import {BufferGeometry,CatmullRomCurve3,Color,DoubleSide,Float32BufferAttribute,
+  IcosahedronGeometry,InstancedMesh,MeshLambertMaterial,MeshStandardMaterial,Object3D,PlaneGeometry,TextureLoader,
+  SRGBColorSpace,MeshDepthMaterial,RGBADepthPacking,TubeGeometry,Vector3} from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {noise,randomAt,bedHeight} from './seabed-field.js';
 import {granite} from './ilha-velha-rio.js';
 import {riverRows} from './ilha-velha-aguas.js';
@@ -8,6 +9,7 @@ import {villageReserve,villageGardens,streetVAtCoord,onVillageFootprint} from '.
 import {carregarEspecie,obterEspecieCarregada,obterGeometriaPorLod} from './natureza/carregador.js';
 import {FOREST_TRAILS,distToForestTrail} from './ilha-velha-trilhas.js';
 import barkUrl from '../../modelos/Ambientes/ilha-velha/mata/casca-musgo.jpg';
+import jucaraPalmUrl from '../../modelos/Ambientes/ilha-velha/mata/palmeira-jucara.png';
 
 const river=[[315,425],[323,385],[307,346],[331,309],[302,273],[274,259],[246,220],
   [198,205],[154,206],[114,189],[92,185]];
@@ -39,6 +41,70 @@ export function model(kind,lod){
     color.setHex(tint).multiplyScalar(light);
     for(let i=0;i<3;i++)colors.push(color.r,color.g,color.b);
   }
+  // Curved volumetric leaf card (2x2 or 1x1 arched shell) — breaks flat rectangular "paper" silhouettes!
+  function curvedBlade(originFn,cell,t0,t1,u0,u1,tint,segsU=2,segsV=2,dome=0.14){
+    const x=(cell%2)*.5+.006,y=cell<2?.506:.006;
+    const grid=[];
+    for(let iv=0;iv<=segsV;iv++){
+      const vt=iv/segsV;
+      const t=t0+(t1-t0)*vt;
+      const row=[];
+      for(let iu=0;iu<=segsU;iu++){
+        const vu=iu/segsU;
+        const side=vu*2-1;
+        const arch=dome*(1-side*side*0.9)*(0.35+0.65*Math.sin(vt*Math.PI));
+        const p=originFn(side,vt,arch);
+        const su=x+.488*(u0+(u1-u0)*vu);
+        const sv=y+.488*t;
+        row.push({p,su,sv});
+      }
+      grid.push(row);
+    }
+    const pushV=(v,colMul=1)=>{
+      points.push(v.p[0],v.p[1],v.p[2]);
+      uv.push(v.su,v.sv);
+      color.setHex(tint).multiplyScalar(colMul);
+      colors.push(color.r,color.g,color.b);
+    };
+    for(let iv=0;iv<segsV;iv++){
+      for(let iu=0;iu<segsU;iu++){
+        const a=grid[iv][iu],b=grid[iv+1][iu],c=grid[iv+1][iu+1],d=grid[iv][iu+1];
+        pushV(a,1);pushV(b,1);pushV(c,1);
+        pushV(a,1);pushV(c,1);pushV(d,1);
+      }
+    }
+  }
+  // Convert flat leaf-card normals into soft spherical canopy normals + baked interior AO (kills flat "paper" shading!)
+  function applySphericalCanopy(geo,centerY,rx,ry,rz,upBias=0.42,aoStrength=0.46){
+    const pos=geo.attributes.position;
+    const uvAttr=geo.attributes.uv;
+    const colAttr=geo.attributes.color;
+    const normAttr=geo.attributes.normal;
+    if(!pos||!uvAttr||!normAttr)return;
+    for(let i=0;i<pos.count;i++){
+      if(uvAttr.getX(i)<0)continue; // leave bark/trunk cylindrical normals & colors untouched
+      const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+      const nx=x/Math.max(0.1,rx);
+      const ny=(y-centerY)/Math.max(0.1,ry);
+      const nz=z/Math.max(0.1,rz);
+      const rad=Math.hypot(nx,ny,nz);
+      let sx=nx,sy=ny+upBias,sz=nz;
+      const len=Math.hypot(sx,sy,sz)||1;
+      sx/=len;sy/=len;sz/=len;
+      // Blend slightly with upward sky normal for lush rainforest top-light gradient
+      normAttr.setXYZ(i,sx,sy,sz);
+      if(colAttr){
+        // Interior + underside AO: core near trunk darkens gently while sunlit outer rim pops!
+        const heightF=Math.max(0,Math.min(1,(ny+0.95)/1.75));
+        const shellF=Math.max(0,Math.min(1,(rad-0.18)/0.85));
+        const ao=(1-aoStrength)+(aoStrength*0.92)*(0.38*shellF+0.62*heightF)+0.08*Math.max(0,sy);
+        const shade=Math.max(0.42,Math.min(1.12,ao));
+        colAttr.setXYZ(i,colAttr.getX(i)*shade,colAttr.getY(i)*shade,colAttr.getZ(i)*shade);
+      }
+    }
+    normAttr.needsUpdate=true;
+    if(colAttr)colAttr.needsUpdate=true;
+  }
   function blade(a,b,c,d,cell,t,u,left,right,tint){
     const x=(cell%2)*.5+.006,y=cell<2?.506:.006;
     const l=x+.488*left,r=x+.488*right,v=y+.488*t,w=y+.488*u;
@@ -47,6 +113,9 @@ export function model(kind,lod){
     uv.push(l,v,l,w,r,w,l,v,r,w,r,v);
   }
   const palm=kind==='palm',banana=kind==='banana',bush=kind==='scrub',grass=kind==='grass',restinga=kind==='restinga';
+  const jequitiba=kind==='jequitiba',embauba=kind==='embauba',manaca=kind==='manaca',amendoeira=kind==='amendoeira';
+  const figueira=kind==='figueira',paubrasil=kind==='paubrasil',guapuruvu=kind==='guapuruvu';
+  const isNewSpecies=jequitiba||embauba||manaca||amendoeira||figueira||paubrasil||guapuruvu;
   if(grass){
     const tufts=lod?4:7;
     for(let i=0;i<tufts;i++){
@@ -133,19 +202,33 @@ export function model(kind,lod){
     geo.computeVertexNormals();
     return geo;
   }
-  const height=palm?8.6:banana?2.5:bush?.45:6.8;
-  const lean=palm?1.65:banana?.18:.28;
+  const height=jequitiba?14.5:figueira?12.2:guapuruvu?15.8:paubrasil?9.8:embauba?10.6:manaca?8.2:amendoeira?6.8:palm?8.6:banana?2.5:bush?.45:6.8;
+  const lean=jequitiba?0.45:figueira?0.35:guapuruvu?0.22:paubrasil?0.48:embauba?0.32:manaca?0.42:amendoeira?0.95:palm?1.65:banana?.18:.28;
   const axis=t=>lean*t*(2-t);
   if(lod<2 && !bush){
     const sides=lod?4:8, rings=lod?2:6;
+    const baseR=jequitiba?.66:figueira?.58:guapuruvu?.34:paubrasil?.32:embauba?.20:manaca?.24:amendoeira?.30:banana?.20:palm?.21:.36;
     function trunk(i,j){
-      const t=j/rings,a=i*6.283185/sides,r=(banana?.20:palm?.21:.36)*(1.38-.66*t);
+      const t=j/rings,a=i*6.283185/sides,r=baseR*(1.40-.68*t);
       return [axis(t)+r*cos(a),t*(height+1)-1,r*sin(a)];
     }
     for(let j=0;j<rings;j++)for(let i=0;i<sides;i++){
       const a=trunk(i,j),b=trunk(i+1,j),c=trunk(i+1,j+1),d=trunk(i,j+1);
-      const bark=banana?(j<2?0x6d613b:0x768a3e):j%2?0x86684a:0x75573e;
+      const bark=banana?(j<2?0x6d613b:0x768a3e):(embauba||guapuruvu)?(j%2?0xbbb6a4:0x9e9888):(jequitiba||figueira)?(j%2?0x5c4632:0x4b3826):j%2?0x86684a:0x75573e;
       tri(a,d,c,bark);tri(a,c,b,bark);
+    }
+    // Iconic flared buttress roots (sapopembas) anchoring giant Jequitibá emergents into the rainforest floor!
+    if(jequitiba && !lod){
+      for(let rt=0;rt<5;rt++){
+        const ra=rt*1.2566+0.25*sin(rt*3.1);
+        const rx=cos(ra), rz=sin(ra);
+        const px=-rz*0.16, pz=rx*0.16;
+        const reach=2.35+0.45*sin(rt*2.3);
+        const hRoot=2.9+0.6*cos(rt*1.7);
+        tri([rx*0.55+px,hRoot,rz*0.55+pz],[rx*0.55-px,hRoot,rz*0.55-pz],[rx*reach,-0.9,rz*reach],0x4b3826);
+        tri([rx*0.55-px,hRoot,rz*0.55-pz],[rx*reach,-0.9,rz*reach],[rx*0.35-px*1.3,-0.9,rz*0.35-pz*1.3],0x3e2f20);
+        tri([rx*0.55+px,hRoot,rz*0.55+pz],[rx*0.35+px*1.3,-0.9,rz*0.35+pz*1.3],[rx*reach,-0.9,rz*reach],0x543f2c);
+      }
     }
   }
   // Ground rosettes + softer natural heliconia stalks on close shrubs.
@@ -202,37 +285,220 @@ export function model(kind,lod){
         }
       }
     }
-  }else{
-    // Overlapping leaf fans share the same cutout atlas at every distance.
-    const radius=bush?1.24:4.6;
-    const fans=lod===2?3:lod?7:14;
-    for(let i=0;i<fans;i++){
-      const angle=i*(lod===2?Math.PI/3:2.4), w=radius*(lod===2?1.08:.74);
-      const r=radius*(i%3===0?.08:.42);
-      const cx=r*cos(angle),cz=r*sin(angle);
-      const cy=height+radius*(.15*sin(i*3.7)-(lod===2?.36:0));
-      function edge(side,t){
-        const offset=t*radius*.22;
-        return [cx+offset*cos(angle)-side*w*sin(angle),cy+radius*(t-.57)*1.53,cz+offset*sin(angle)+side*w*cos(angle)];
+  }else if(isNewSpecies){
+    const segU=lod===2?1:2, segV=lod===2?1:2;
+    if(jequitiba){
+      // Monumental umbrella-crowned emergent (wide spreading boughs + layered curved cloud lobes!)
+      const rad=6.6;
+      if(lod<2){
+        for(let b=0;b<6;b++){
+          const ba=b*1.0472+0.2*sin(b*2.9);
+          const bx=lean+cos(ba)*rad*0.58, bz=sin(ba)*rad*0.58;
+          const by=height+1.6+0.6*sin(b*1.7);
+          const px=-sin(ba)*0.26, pz=cos(ba)*0.26;
+          tri([lean*0.7-px,height*0.62,-pz],[lean*0.7+px,height*0.62,pz],[bx,by,bz],0x4b3826);
+        }
       }
-      blade(edge(-1,0),edge(-1,1),edge(1,1),edge(1,0),0,0,1,0,1,i%2?0xbad69b:0x95bc81);
-      if(!lod && !bush && i%3===1){
-        tri([lean-.18,3.7,0],[lean+.18,3.7,0],[cx,cy,cz],0x725139);
+      const lobes=lod===2?6:lod?11:18;
+      for(let i=0;i<lobes;i++){
+        const ga=i*2.39996;
+        const tier=i/(lobes-1);
+        const rr=0.6+rad*0.68*Math.sqrt(tier);
+        const cx=lean+rr*cos(ga), cz=rr*sin(ga);
+        const cy=height+2.2*(1-tier*0.68)+0.45*sin(i*2.7);
+        const w=rad*(lod===2?0.58:0.38), hS=rad*(lod===2?0.72:0.54);
+        const ox=cos(ga), oz=sin(ga), tx=-oz, tz=ox;
+        const tint=i%3===0?0xb7d48e:i%2?0x84ad64:0x9cc179;
+        curvedBlade((side,vt,arch)=>{
+          const along=(vt-0.5)*hS;
+          return [cx+tx*side*w+ox*along*0.68, cy+along*0.36+arch*1.15, cz+tz*side*w+oz*along*0.68];
+        },i%4===0?1:0,0,1,0,1,tint,segU,segV,0.92);
+      }
+    }else if(figueira){
+      // Broad shady strangler fig with signature dangling aerial prop roots descending from boughs!
+      const rad=5.9;
+      if(lod<2){
+        for(let b=0;b<5;b++){
+          const ba=b*1.2566+0.3;
+          const bx=lean+cos(ba)*rad*0.62, bz=sin(ba)*rad*0.62;
+          const px=-sin(ba)*0.22, pz=cos(ba)*0.22;
+          tri([lean*0.7-px,height*0.62,-pz],[lean*0.7+px,height*0.62,pz],[bx,height+0.8,bz],0x4b3826);
+          if(!lod){
+            // Hanging aerial root dropping straight from mid-bough down into soil!
+            const rx=lean+cos(ba)*rad*0.48, rz=sin(ba)*rad*0.48;
+            tri([rx-0.06,height+0.4,rz],[rx+0.06,height+0.4,rz],[rx+0.09,-0.6,rz-0.06],0x4b3926);
+          }
+        }
+      }
+      const lobes=lod===2?5:lod?10:16;
+      for(let i=0;i<lobes;i++){
+        const ga=i*2.39996, tier=i/(lobes-1);
+        const rr=rad*0.65*Math.sqrt(tier);
+        const cx=lean+rr*cos(ga), cz=rr*sin(ga);
+        const cy=height+1.6*(1-tier*0.72)+0.35*sin(i*2.3);
+        const ox=cos(ga), oz=sin(ga), tx=-oz, tz=ox;
+        const w=rad*(lod===2?0.58:0.40), hS=rad*(lod===2?0.70:0.52);
+        curvedBlade((side,vt,arch)=>{
+          const along=(vt-0.5)*hS;
+          return [cx+tx*side*w+ox*along*0.62, cy+along*0.42+arch*0.95, cz+tz*side*w+oz*along*0.62];
+        },i%3===0?1:0,0,1,0,1,i%2?0x688f4c:0x527a3d,segU,segV,0.82);
+      }
+    }else if(guapuruvu){
+      // Towering slender fern-tree canopy flat umbrella at the very top with golden blossom accents!
+      const rad=5.2;
+      const lobes=lod===2?5:lod?9:14;
+      for(let i=0;i<lobes;i++){
+        const ga=i*2.39996, tier=i/(lobes-1);
+        const rr=rad*0.68*Math.sqrt(tier);
+        const cx=lean+rr*cos(ga), cz=rr*sin(ga);
+        const cy=height+0.8*(1-tier*0.45);
+        const ox=cos(ga), oz=sin(ga), tx=-oz, tz=ox;
+        const gold=i%5===0;
+        curvedBlade((side,vt,arch)=>{
+          const along=(vt-0.5)*rad*0.56;
+          return [cx+tx*side*rad*0.42+ox*along*0.75, cy+along*0.24+arch*0.62, cz+tz*side*rad*0.42+oz*along*0.75];
+        },0,0,1,0,1,gold?0xdcc44e:(i%2?0x94ba6e:0x7ea65c),segU,1,0.52);
+      }
+    }else if(paubrasil){
+      // Airy spreading Pau-brasil crown lightly speckled with warm golden-yellow flower tips!
+      const rad=4.1;
+      const lobes=lod===2?5:lod?9:15;
+      for(let i=0;i<lobes;i++){
+        const ga=i*2.39996, tier=i/(lobes-1);
+        const rr=rad*0.58*Math.sqrt(tier);
+        const cx=lean+rr*cos(ga), cz=rr*sin(ga);
+        const cy=height+1.4*(1-tier*0.76);
+        const ox=cos(ga), oz=sin(ga), tx=-oz, tz=ox;
+        const gold=(i%4===0 && tier<0.7);
+        curvedBlade((side,vt,arch)=>{
+          const along=(vt-0.5)*rad*0.62;
+          return [cx+tx*side*rad*0.45+ox*along*0.6, cy+along*0.45+arch*0.72, cz+tz*side*rad*0.45+oz*along*0.6];
+        },1,0,1,0,1,gold?0xe6c84a:(i%2?0x84ad64:0x6d9652),segU,segV,0.62);
+      }
+    }else if(embauba){
+      // Iconic pale-barked candelabra Cecropia with open sky gaps and palmate leaf clusters at branch tips!
+      const arms=lod===2?3:lod?4:6;
+      for(let a=0;a<arms;a++){
+        const ang=a*(6.283185/arms)+0.35*sin(a*2.1);
+        const reach=(1.9+1.1*(a%2))*((a===0&&arms>3)?0.35:1.0);
+        const tx=lean+cos(ang)*reach, tz=sin(ang)*reach;
+        const ty=height+0.8+1.1*(a%2)+((a===0&&arms>3)?1.5:0);
+        if(lod<2){
+          const px=-sin(ang)*0.11, pz=cos(ang)*0.11;
+          tri([lean*0.85-px,height*0.65,-pz],[lean*0.85+px,height*0.65,pz],[tx,ty,tz],0xa8a391);
+        }
+        const tufts=lod===2?2:lod?3:5;
+        for(let t=0;t<tufts;t++){
+          const ta=ang+t*(6.283185/tufts);
+          const ox=cos(ta), oz=sin(ta), sx=-oz, sz=ox;
+          const tint=t%2?0xcce0ae:0xa2c184;
+          curvedBlade((side,vt,arch)=>{
+            const out=0.15+vt*1.75;
+            return [tx+ox*out+sx*side*0.92, ty+0.28+sin(vt*Math.PI)*0.42-vt*0.28+arch*0.35, tz+oz*out+sz*side*0.92];
+          },1,0,1,0,1,tint,segU,1,0.34);
+        }
+      }
+    }else if(manaca){
+      // Rounded Serra do Mar Manacá-da-Serra dotted with delicate lilac/violet/white blooms on upper crown!
+      const rad=3.6;
+      if(lod<2){
+        for(let b=0;b<4;b++){
+          const ba=b*1.57+0.4;
+          tri([lean*0.6-0.12,height*0.5,0],[lean*0.6+0.12,height*0.5,0],[lean+cos(ba)*1.9,height+0.5,sin(ba)*1.9],0x6b5038);
+        }
+      }
+      const lobes=lod===2?5:lod?9:16;
+      for(let i=0;i<lobes;i++){
+        const ga=i*2.39996, tier=i/(lobes-1);
+        const rr=rad*0.52*Math.sqrt(tier);
+        const cx=lean+rr*cos(ga), cz=rr*sin(ga);
+        const cy=height+rad*(0.45*(1-tier*0.85)+0.1*sin(i*3.3));
+        const ox=cos(ga), oz=sin(ga), tx=-oz, tz=ox;
+        const w=rad*(lod===2?0.78:0.52), hS=rad*(lod===2?0.88:0.68);
+        const bloom=(i%4===0 && tier<0.75);
+        const tint=bloom?(i%8===0?0xe8d4f5:0xc292e0):(i%2?0x84ad6c:0x6d965a);
+        curvedBlade((side,vt,arch)=>{
+          const along=(vt-0.5)*hS;
+          return [cx+tx*side*w+ox*along*0.55, cy+along*0.65+arch*0.65, cz+tz*side*w+oz*along*0.55];
+        },bloom?0:1,0,1,0,1,tint,segU,segV,0.58);
+      }
+    }else if(amendoeira){
+      // Iconic horizontal tiered pagoda-like coastal Terminalia catappa (warm bronze-olive sunlit whorls!)
+      const tierCount=lod===2?2:3;
+      for(let t=0;t<tierCount;t++){
+        const tf=tierCount===1?0.5:t/(tierCount-1);
+        const ty=height-0.6+tf*2.6;
+        const tRad=4.8-tf*1.75;
+        const fronds=lod===2?4:lod?5:7;
+        for(let f=0;f<fronds;f++){
+          const fa=f*(6.283185/fronds)+t*0.72;
+          const ox=cos(fa), oz=sin(fa), sx=-oz, sz=ox;
+          const tint=(f===0&&t===0)?0xc49c52:f%3===0?0xb7cc7a:0x8cad62;
+          curvedBlade((side,vt,arch)=>{
+            const rr=0.35+vt*tRad;
+            const wid=tRad*0.38*(0.35+0.65*sin(vt*Math.PI));
+            return [lean+ox*rr+sx*side*wid, ty+sin(vt*Math.PI)*0.34-vt*0.18+arch*0.30, oz*rr+sz*side*wid];
+          },0,0,1,0,1,tint,segU,1,0.38);
+        }
       }
     }
+  }else{
+    // Volumetric curved foliage tufts grouped into organic domes + forked interior branches (zero flat paper cards!).
+    const radius=bush?1.24:4.6;
+    const segU=lod===2?1:2, segV=lod===2?1:2;
+    const domeAmp=bush?0.24:0.86;
+    // Inner forked woody branches visible beneath the sunlit canopy on close/mid trees
+    if(lod<2 && !bush){
+      const bCount=lod?3:6;
+      for(let b=0;b<bCount;b++){
+        const ba=b*2.399+0.3;
+        const bx=cos(ba)*radius*0.46, bz=sin(ba)*radius*0.46;
+        const by=height+radius*(0.06+0.12*sin(b*2.7));
+        const px=-sin(ba)*0.17, pz=cos(ba)*0.17;
+        tri([lean*0.75-px,3.6,-pz],[lean*0.75+px,3.6,pz],[bx,by,bz],b%2?0x684b34:0x583e2a);
+      }
+    }
+    // Core crown tufts forming a rounded multi-lobed 3D dome silhouette
+    const lobes=lod===2?5:lod?9:16;
+    for(let i=0;i<lobes;i++){
+      const golden=i*2.39996;
+      const tier=lobes===1?0.5:i/(lobes-1);
+      const radial=(bush?0.12:0.14)+radius*(0.42*Math.sqrt(tier));
+      const cx=radial*cos(golden), cz=radial*sin(golden);
+      const cy=height+radius*(0.42*(1-tier*0.88)+0.09*sin(i*3.1)-(lod===2?0.20:0));
+      const w=radius*(lod===2?0.98:lod?0.68:0.56);
+      const hSpan=radius*(lod===2?1.24:1.08);
+      const outX=cos(golden), outZ=sin(golden);
+      const tanX=-outZ, tanZ=outX;
+      const tiltPitch=0.38+tier*0.58; // steeper near crown top, arching outward on flanks
+      const tint=i%3===0?0xcde2a8:i%2?0x9ec482:0xb2d291;
+      curvedBlade((side,vt,arch)=>{
+        const along=(vt-0.5)*hSpan;
+        const spread=side*w;
+        const up=along*cos(tiltPitch)+arch*0.85;
+        const out=along*sin(tiltPitch)*0.65+arch*0.55;
+        return [cx+tanX*spread+outX*out, cy+up, cz+tanZ*spread+outZ*out];
+      },i%4===0?1:0,0,1,0,1,tint,segU,segV,domeAmp);
+    }
+    // Outer billowing skirt tufts giving rich organic shadow-catching depth around the perimeter
     if(lod<2){
-      const count=bush?(lod?4:12):(lod?7:32);
-      for(let i=0;i<count;i++){
-        const a=i*2.4, tier=(i%4)/3;
-        const radius=bush?1.24:4.6;
-        const width=radius*(lod?.64:.47);
-        function corner(side,t){
-          const r=radius*(.38+t*(.84-.26*tier));
-          const y=height+radius*(tier-.94+t*(.71+.31*tier));
-          return [r*cos(a)-side*width*sin(a),y,r*sin(a)+side*width*cos(a)];
-        }
-        blade(corner(-1,0),corner(-1,1),corner(1,1),corner(1,0),
-          i%5===0?1:0,0,1,0,1,i%5===0?0xb4ce97:0xffffff);
+      const skirt=bush?(lod?5:12):(lod?8:28);
+      for(let i=0;i<skirt;i++){
+        const a=i*2.39996+0.55;
+        const tier=(i%4)/3;
+        const width=radius*(lod?0.58:0.46);
+        const outX=cos(a), outZ=sin(a);
+        const tanX=-outZ, tanZ=outX;
+        const rStart=radius*(0.32+0.14*tier);
+        const rEnd=radius*(0.92-0.20*tier);
+        const yStart=height+radius*(tier*0.65-0.68);
+        const yEnd=height+radius*(tier*0.78-0.14);
+        const tint=i%5===0?0xa8c88c:i%2?0xe6f2d4:0xbfd8a2;
+        curvedBlade((side,vt,arch)=>{
+          const rr=rStart+(rEnd-rStart)*vt;
+          const yy=yStart+(yEnd-yStart)*vt+sin(vt*Math.PI)*radius*0.18+arch*0.45;
+          return [outX*rr+tanX*side*width, yy, outZ*rr+tanZ*side*width];
+        },i%5===0?1:0,0,1,0,1,tint,segU,lod?1:2,domeAmp*0.72);
       }
     }
   }
@@ -241,7 +507,81 @@ export function model(kind,lod){
   geo.setAttribute('color',new Float32BufferAttribute(colors,3));
   geo.setAttribute('uv',new Float32BufferAttribute(uv,2));
   geo.computeVertexNormals();
+  // Apply soft 3D spherical normals & baked interior AO to ALL canopy/frond species!
+  if(palm)applySphericalCanopy(geo,height+0.4,4.2,3.4,4.2,0.52,0.34);
+  else if(banana)applySphericalCanopy(geo,height+0.2,2.2,1.8,2.2,0.55,0.30);
+  else if(jequitiba)applySphericalCanopy(geo,height+1.1,6.8,3.6,6.8,0.54,0.44);
+  else if(figueira)applySphericalCanopy(geo,height+0.8,6.2,3.4,6.2,0.52,0.46);
+  else if(guapuruvu)applySphericalCanopy(geo,height+0.6,5.6,2.4,5.6,0.65,0.30);
+  else if(paubrasil)applySphericalCanopy(geo,height+0.7,4.4,2.8,4.4,0.56,0.38);
+  else if(embauba)applySphericalCanopy(geo,height+1.4,3.4,2.8,3.4,0.62,0.28);
+  else if(manaca)applySphericalCanopy(geo,height+0.5,3.8,3.0,3.8,0.46,0.42);
+  else if(amendoeira)applySphericalCanopy(geo,height+0.6,5.2,2.6,5.2,0.64,0.34);
+  else if(bush)applySphericalCanopy(geo,0.62,1.35,1.1,1.35,0.48,0.42);
+  else applySphericalCanopy(geo,height+0.35,4.8,4.2,4.8,0.42,0.48);
   return geo;
+}
+
+// Shared 3D Juçara palm (curved ringed trunk + 12 arching V-pleated palmeira-jucara.png fronds)
+function buildJucaraParts(palmTex,barkTex){
+  const trunkCurve=new CatmullRomCurve3([
+    new Vector3(0,-0.45,0),
+    new Vector3(0.32,2.6,0.08),
+    new Vector3(0.76,5.6,0.16),
+    new Vector3(1.06,8.2,0.22),
+  ]);
+  const trunkGeo=new TubeGeometry(trunkCurve,10,0.14,6,false);
+  const tp=trunkGeo.attributes.position;
+  for(let vi=0;vi<tp.count;vi++){
+    const y=tp.getY(vi);
+    const t=Math.max(0,Math.min(1,y/8.2));
+    const c=trunkCurve.getPointAt(t);
+    const taper=1.42-0.70*t+Math.sin(t*28.0)*0.036;
+    tp.setXYZ(vi,c.x+(tp.getX(vi)-c.x)*taper,c.y+(tp.getY(vi)-c.y)*taper,c.z+(tp.getZ(vi)-c.z)*taper);
+  }
+  trunkGeo.computeVertexNormals();
+  const trunkMat=new MeshStandardMaterial({color:0x78654e,...(barkTex?{map:barkTex}:{}),roughness:0.88});
+
+  const frondParts=[];
+  const tiers=[
+    {count:4,len:2.7,wid:1.1,pitch:0.42,droop:0.62},
+    {count:5,len:3.3,wid:1.28,pitch:0.96,droop:1.12},
+    {count:3,len:2.9,wid:1.16,pitch:1.42,droop:1.34},
+  ];
+  for(let ti=0;ti<tiers.length;ti++){
+    const tier=tiers[ti];
+    for(let f=0;f<tier.count;f++){
+      const yaw=(f/tier.count)*Math.PI*2+ti*0.68;
+      const fg=new PlaneGeometry(tier.wid,tier.len,2,5);
+      const fp=fg.attributes.position;
+      for(let vi=0;vi<fp.count;vi++){
+        const lx=fp.getX(vi);
+        const ly=fp.getY(vi)+tier.len*0.5;
+        const u=ly/tier.len;
+        fp.setXYZ(vi,lx,ly,tier.droop*u*u+Math.abs(lx)*0.16*(0.4+0.6*u));
+      }
+      fg.rotateX(tier.pitch);
+      fg.rotateY(yaw);
+      fg.translate(1.06,8.08,0.22);
+      fg.computeVertexNormals();
+      const g=fg.index?fg.toNonIndexed():fg.clone();
+      fg.dispose();
+      for(const k of Object.keys(g.attributes))if(!['position','normal','uv'].includes(k))g.deleteAttribute(k);
+      frondParts.push(g);
+    }
+  }
+  const crownGeo=mergeGeometries(frondParts);
+  for(const g of frondParts)g.dispose();
+  const crownMat=new MeshStandardMaterial({map:palmTex,alphaTest:0.42,side:DoubleSide,roughness:0.78});
+  return {
+    parts:[
+      {geometria:trunkGeo,material:trunkMat},
+      {geometria:crownGeo,material:crownMat},
+    ],
+    scaleNorm:1,
+    usarTint:true,
+    procedural:true,
+  };
 }
 
 export class IslandForest{
@@ -257,8 +597,78 @@ export class IslandForest{
     this.depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking,side:DoubleSide});
     this.barkUniform={value:null};
     this.hasBarkUniform={value:0};
+    this.windUniform={value:0};
+    this.dayUniform={value:1};
+    this.sunUniform={value:new Vector3(0.48,0.72,-0.45).normalize()};
+    this.scratchObj=new Object3D();
+    this.lastPos=new Vector3(1e9,0,1e9);
+    // Ultra-light opaque distant canopy impostor (LOD 3: NO alphaTest, NO shadows, early-Z friendly!)
+    // Keeps forest visible up to 1350 m alongside rocks so the island NEVER appears bald at distance.
+    const farGeo=new IcosahedronGeometry(1,0);
+    const fp=farGeo.attributes.position;
+    for(let i=0;i<fp.count;i++){
+      const vx=fp.getX(i),vy=fp.getY(i),vz=fp.getZ(i);
+      const lump=1+0.16*Math.sin(vx*3.2+vz*2.7)+0.10*Math.cos(vy*4.1-vx*2.3);
+      fp.setXYZ(i,vx*lump*1.12,(vy>0?vy*0.86:vy*0.52)*lump,vz*lump*1.12);
+    }
+    farGeo.computeVertexNormals();
+    const fn=farGeo.attributes.normal;
+    for(let i=0;i<fn.count;i++){
+      const sx=fp.getX(i),sy=fp.getY(i)+0.95,sz=fp.getZ(i);
+      const l=Math.hypot(sx,sy,sz)||1;
+      fn.setXYZ(i,sx/l,sy/l,sz/l);
+    }
+    fn.needsUpdate=true;
+    farGeo.computeBoundingSphere();
+    this.farCanopyGeo=farGeo;
+    this.farCanopyMat=new MeshLambertMaterial({color:0xffffff});
+    this.farCanopyMat.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 vFarWorld; varying float vFarLocalY;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vFarLocalY=position.y;
+        #ifdef USE_INSTANCING
+          vFarWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.0)).xyz;
+        #else
+          vFarWorld=(modelMatrix*vec4(transformed,1.0)).xyz;
+        #endif
+      `);
+      shader.fragmentShader='varying vec3 vFarWorld; varying float vFarLocalY;\n'+shader.fragmentShader
+        .replace('#include <color_fragment>',`
+        #include <color_fragment>
+        // Procedural leaf-cluster stipple + underside crown AO (zero texture/alphaTest cost!)
+        float leafA=sin(vFarWorld.x*0.95+vFarWorld.z*0.72)*cos(vFarWorld.z*1.12-vFarWorld.y*0.84);
+        float leafB=sin(vFarWorld.x*2.4-vFarWorld.y*1.9+vFarWorld.z*2.1);
+        float stipple=0.82+0.26*(leafA*0.6+leafB*0.4);
+        float crownAO=mix(0.46,1.08,smoothstep(-0.65,0.82,vFarLocalY));
+        diffuseColor.rgb*=stipple*crownAO;
+      `)
+        .replace('#include <fog_fragment>',`
+        float haze=.00028+.065*max(0.,fogDensity-.0032);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze*haze*vFogDepth*vFogDepth));
+      `);
+    };
+    this.farCanopyMat.customProgramCacheKey=()=>'forest-far-canopy-opaque-v2';
     // Negative UVs mark solid bark and the shaded interior of the canopy.
-    const mask=shader=>{
+    // Keep shadow-pass wind synchronized with visible foliage so shadows move naturally!
+    this.depth.customProgramCacheKey=()=>'forest-depth-wind-v2';
+    this.depth.onBeforeCompile=shader=>{
+      shader.uniforms.uLeafWind=this.windUniform;
+      shader.vertexShader='uniform float uLeafWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        #ifdef USE_MAP
+          if(uv.x>=0.){
+            float swayMask=smoothstep(0.18,3.6,position.y);
+            #ifdef USE_INSTANCING
+              float wPh=instanceMatrix[3].x*0.21+instanceMatrix[3].z*0.17;
+            #else
+              float wPh=0.0;
+            #endif
+            float gust=sin(uLeafWind*1.05+wPh+position.x*0.28)*0.11+cos(uLeafWind*2.15+wPh*1.6+position.z*0.32)*0.04;
+            transformed.x+=gust*swayMask;
+            transformed.z+=gust*0.62*swayMask;
+          }
+        #endif
+      `);
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
         #ifdef USE_MAP
           vec4 texelLeaf=texture2D(map,vMapUv);
@@ -266,25 +676,54 @@ export class IslandForest{
         #endif
       `);
     };
-    this.depth.onBeforeCompile=mask;
+    this.leaves.customProgramCacheKey=()=>'forest-leaves-3d-v2';
     this.leaves.onBeforeCompile=shader=>{
       shader.uniforms.uBarkMap=this.barkUniform;
       shader.uniforms.uHasBark=this.hasBarkUniform;
-      shader.vertexShader='varying vec3 vBarkW; varying vec3 vBarkN;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      shader.uniforms.uLeafWind=this.windUniform;
+      shader.uniforms.uLeafDay=this.dayUniform;
+      shader.uniforms.uLeafSun=this.sunUniform;
+      shader.vertexShader='uniform float uLeafWind;\nvarying vec3 vBarkW; varying vec3 vBarkN; varying vec3 vLeafWorld; varying float vLeafCrownH; varying float vIsLeaf;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
+        #ifdef USE_UV
+          float isLeafV=step(0.0,uv.x);
+        #else
+          float isLeafV=1.0;
+        #endif
+        vIsLeaf=isLeafV;
+        if(isLeafV>0.5){
+          float swayMask=smoothstep(0.18,3.6,position.y);
+          #ifdef USE_INSTANCING
+            float wPh=instanceMatrix[3].x*0.21+instanceMatrix[3].z*0.17;
+          #else
+            float wPh=0.0;
+          #endif
+          float gust=sin(uLeafWind*1.05+wPh+position.x*0.28)*0.11+cos(uLeafWind*2.15+wPh*1.6+position.z*0.32)*0.04;
+          transformed.x+=gust*swayMask;
+          transformed.z+=gust*0.62*swayMask;
+          transformed.y+=sin(uLeafWind*1.6+wPh*0.9+position.x*0.4)*0.028*swayMask;
+        }
+        vLeafCrownH=clamp((position.y-1.6)/9.5,0.0,1.0);
         #ifdef USE_INSTANCING
-          vBarkW=(modelMatrix*instanceMatrix*vec4(transformed,1.0)).xyz;
+          vec4 lWorld=modelMatrix*instanceMatrix*vec4(transformed,1.0);
+          vBarkW=lWorld.xyz;
           vBarkN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
         #else
-          vBarkW=(modelMatrix*vec4(transformed,1.0)).xyz;
+          vec4 lWorld=modelMatrix*vec4(transformed,1.0);
+          vBarkW=lWorld.xyz;
           vBarkN=normalize(mat3(modelMatrix)*objectNormal);
         #endif
+        vLeafWorld=lWorld.xyz;
       `);
-      shader.fragmentShader='uniform sampler2D uBarkMap; uniform float uHasBark; varying vec3 vBarkW; varying vec3 vBarkN;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.fragmentShader='uniform sampler2D uBarkMap; uniform float uHasBark; uniform float uLeafDay; uniform vec3 uLeafSun;\nvarying vec3 vBarkW; varying vec3 vBarkN; varying vec3 vLeafWorld; varying float vLeafCrownH; varying float vIsLeaf;\n'+shader.fragmentShader
+        .replace('#include <map_fragment>',`
         #ifdef USE_MAP
           if(vMapUv.x>=0.){
             vec4 texelLeaf=texture2D(map,vMapUv);
             diffuseColor*=texelLeaf;
+            // Subtle sunlit-top vs cool-shaded-underside crown gradient enhances 3D volume
+            float topGrad=mix(0.76,1.14,clamp(vBarkN.y*0.5+0.5,0.0,1.0));
+            diffuseColor.rgb*=topGrad*(0.88+0.18*vLeafCrownH);
           }else if(uHasBark>0.5){
             // Photorealistic seamless wet mossy bark (triplanar world-space — kills flat brown trunk bands!)
             vec3 bw=abs(vBarkN);
@@ -295,6 +734,17 @@ export class IslandForest{
             diffuseColor.rgb=bCol*1.12;
           }
         #endif
+      `)
+        .replace('#include <lights_fragment_end>',`
+        #include <lights_fragment_end>
+        // Cheap Subsurface Scattering: sunlit warm golden-green translucency through leaf edges!
+        if(vIsLeaf>0.5){
+          vec3 lView=normalize(cameraPosition-vLeafWorld);
+          float backSun=pow(max(0.0,dot(-lView,normalize(uLeafSun))),3.0);
+          float rimLift=pow(max(0.0,1.0-abs(dot(normalize(vBarkN),lView))),1.7);
+          float trans=(backSun*0.52+rimLift*0.14*max(0.15,uLeafSun.y))*smoothstep(0.18,0.85,uLeafDay);
+          reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(0.58,0.82,0.18)*trans;
+        }
       `);
       this.material.onBeforeCompile(shader);
     };
@@ -434,18 +884,28 @@ export class IslandForest{
       if(sand>.32 && h<2.85)continue;
       const village=((u-439)/84)**2+((v-125)/40)**2<1;
       const grove=noise(x/21,z/21,847);
+      const spN=noise(x/34,z/34,913);
       let kind;
-      if(h<10 && slope<.47 && (sand>.2 || h<5) && rnd(2)<.19)kind='palm';
+      if(h<9.2 && slope<.48 && (sand>.14 || h<4.2) && rnd(2)<.20)kind='palm';
+      else if(h<9.5 && slope<.50 && (sand>.06 || h<5.0) && rnd(12)<.22)kind='amendoeira';
       else if(village)continue;
       else if(h<27 && slope<.52 && grove>.62 && rnd(3)<.48)kind='banana';
+      else if(h>3.5 && h<42 && slope<.62 && (distToForestTrail(u,v)<18 || grove>.45) && rnd(13)<.14)kind='jucara';
       else if(h<4 || rnd(4)>.51+.43*grove-.19*slope)kind='scrub';
+      else if(h>8.5 && slope<.62 && grove>.50 && rnd(14)<.11)kind='jequitiba';
+      else if(h>4.5 && h<36 && slope<.58 && grove>.48 && rnd(17)<.10)kind='figueira';
+      else if(h>12 && h<62 && slope<.68 && spN>.58 && rnd(18)<.11)kind='guapuruvu';
+      else if(h>6 && h<44 && slope<.56 && rnd(19)<.11)kind='paubrasil';
+      else if(h>10 && slope>.22 && slope<.86 && spN>.46 && rnd(15)<.19)kind='embauba';
+      else if(h>5.5 && h<58 && spN<.48 && rnd(16)<.20)kind='manaca';
       else kind='tree';
-      const scale=.66+.69*rnd(5);
-      // Bananeira: tint por instância perto do branco-oliva (variação sem
-      // deslocar o matiz da textura de foto já harmonizada no carregador).
+      const scale=kind==='jequitiba'?(.92+.28*rnd(5)):kind==='figueira'?(.90+.26*rnd(5)):kind==='guapuruvu'?(.92+.24*rnd(5)):kind==='jucara'?(.86+.36*rnd(5)):(.66+.69*rnd(5));
+      // Tint por espécie harmonizado (manaca/amendoeira/embauba/jequitiba/figueira/paubrasil/guapuruvu preservam nuances próprias!)
       const tint=kind==='banana'
         ? new Color(.80+.20*rnd(7),.86+.14*rnd(8),.72+.20*rnd(11))
-        : new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8));
+        : (kind==='jequitiba' || kind==='embauba' || kind==='manaca' || kind==='amendoeira' || kind==='jucara' || kind==='figueira' || kind==='paubrasil' || kind==='guapuruvu')
+          ? new Color(.86+.18*rnd(7),.90+.14*rnd(8),.84+.16*rnd(11))
+          : new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8));
       plants.push({x,z,y:this.sea+h-.13,kind,scale,angle:rnd(6)*6.283,tint});
       // Tapete rasteiro da mata (2026-12-22): tufos de grama/sombra no chão
       // da floresta, densos perto das trilhas e ralos longe delas.
@@ -465,24 +925,49 @@ export class IslandForest{
         }
       }
       if(kind==='tree' && rnd(9)<.72){
-        const cx=x+.9,cz=z+.75;
-        const cdx=cx-this.origin.x,cdz=cz-this.origin.z;
-        if(!onTrail(429-F.z*cdx+F.x*cdz,46+F.x*cdx+F.z*cdz,3.2)){
-          plants.push({x:cx,z:cz,y:this.sea+this.survey(cx,cz)-.2,kind:'scrub',scale:scale*1.34,
-            angle:rnd(10)*6.283,tint:plants[plants.length-1].tint});
+        const dTr=distToForestTrail(u,v);
+        // Smart density: skip hidden understory shrubs deep inside inaccessible steep forest
+        if(dTr<26 || h<28){
+          const cx=x+.9,cz=z+.75;
+          const cdx=cx-this.origin.x,cdz=cz-this.origin.z;
+          if(!onTrail(429-F.z*cdx+F.x*cdz,46+F.x*cdx+F.z*cdz,3.2)){
+            plants.push({x:cx,z:cz,y:this.sea+this.survey(cx,cz)-.2,kind:'scrub',scale:scale*1.34,
+              angle:rnd(10)*6.283,tint:plants[plants.length-1].tint});
+          }
         }
       }
     }
     tile.plants=plants;
   }
 
-  update(tiles,eye,visible){
-    for(const g of this.groups.values())for(const m of (g.meshes??[g.mesh]))if(m)m.visible=visible;
-    if(!visible || (this.last && this.last.distanceToSquared(eye)<16))return;
-    this.last=eye.clone();
+  update(tiles,eye,visible,force=false,time=0,daylight=1,hour=10,_camera=null){
+    // Keep GPU canopy wind & solar translucency live every frame at zero CPU instance cost!
+    this.windUniform.value=time;
+    this.dayUniform.value=daylight;
+    const sunAz=(hour/24)*Math.PI*2-Math.PI*0.7;
+    const sunEl=Math.max(0.18,Math.sin(Math.max(0,Math.min(1,(hour-6)/12))*Math.PI)*1.1);
+    this.sunUniform.value.set(Math.cos(sunAz)*Math.cos(sunEl),Math.sin(sunEl),Math.sin(sunAz)*Math.cos(sunEl)).normalize();
+    for(const g of this.groups.values())for(const m of (g.meshes??[g.mesh]))if(m)m.visible=visible && m.count>0;
+    if(!visible)return;
+    // Rebuild LOD rings only when moving > 22 m (NEVER on camera turn -> zero rotation stutter/pop!).
+    // Three.js native per-sector frustum culling handles what's on-screen every frame with exact FOV.
+    if(!force && this.last && this.lastPos.distanceToSquared(eye)<484)return;
+    this.last=this.lastPos.copy(eye);
     for(const group of this.groups.values())group.list.length=0;
+    if(!this.jucaraTex && typeof document!=='undefined'){
+      this.jucaraTex=new TextureLoader().load(jucaraPalmUrl,t=>{
+        if(t!==this.jucaraTex)return;
+        t.colorSpace=SRGBColorSpace;
+        t.needsUpdate=true;
+      });
+    }
+    const SECTOR=256;
+    const sectorOf=(x,z)=>`${Math.floor(x/SECTOR)},${Math.floor(z/SECTOR)}`;
     for(const tile of tiles){
-      if(Math.abs(tile.x+32-eye.x)<100 && Math.abs(tile.z+32-eye.z)<100){
+      const tcx=tile.x+32-eye.x,tcz=tile.z+32-eye.z;
+      const td=Math.hypot(tcx,tcz);
+      if(td>1360)continue;
+      if(Math.abs(tcx)<100 && Math.abs(tcz)<100){
         for(const stone of tile.stones){
           if((stone.x-eye.x)**2+(stone.z-eye.z)**2>(22+stone.scale*78)**2)continue;
           const existingStone=this.groups.get('shoreStones');
@@ -494,46 +979,81 @@ export class IslandForest{
               existingStone.geo?.dispose();
             }
             const geo=loadedStone?.parts[0]?.geometria??granite(this.maps,true).geo;
-            this.groups.set('shoreStones',{parts:[{geometria:geo,material:st.material}],geo,material:st.material,scaleNorm:loadedStone?.scaleNorm??1,usarTint:true,glb:Boolean(loadedStone),meshes:[],mesh:null,list:[]});
+            this.groups.set('shoreStones',{parts:[{geometria:geo,material:st.material}],geo,material:st.material,scaleNorm:loadedStone?.scaleNorm??1,usarTint:true,glb:Boolean(loadedStone),meshes:[],mesh:null,list:[],kind:'shoreStones',lod:0});
           }
           this.groups.get('shoreStones').list.push(stone);
         }
       }
       for(const plant of tile.plants){
         const {x,y,z,kind}=plant;
-        const d=(x-eye.x)**2+(z-eye.z)**2+(y-eye.y)**2;
-        if(kind==='scrub' && d>125**2 || kind==='banana' && d>145**2 || kind==='palm' && d>380**2)continue;
-        if(kind==='grass' && d>62**2 || kind==='restinga' && d>88**2)continue;
-        if(kind==='tree' && d>380**2 && plant.scale<.85)continue;
-        const lod=(kind==='grass' || kind==='restinga')?(d<45**2?0:1):(d<(kind==='palm'?85:kind==='tree'?65:52)**2?0:kind==='tree' && d>150**2?2:1);
-        const key=kind+lod;
+        const px=x-eye.x,pz=z-eye.z,py=y-eye.y;
+        const d=px*px+pz*pz+py*py;
+        const isTreeSpecies=kind==='tree'||kind==='jequitiba'||kind==='figueira'||kind==='guapuruvu'||kind==='paubrasil'||kind==='embauba'||kind==='manaca'||kind==='amendoeira'||kind==='palm'||kind==='jucara';
+        if(!isTreeSpecies){
+          if(kind==='scrub' && d>115**2 || kind==='banana' && d>135**2)continue;
+          if(kind==='grass' && d>56**2 || kind==='restinga' && d>82**2)continue;
+        }else if(d>1350**2){
+          continue;
+        }
+        // Distant opaque LOD 3 canopy keeps trees visible WITH rocks across the whole island (480 m -> 1350 m)!
+        const farCut=(kind==='jequitiba'||kind==='figueira'||kind==='guapuruvu')?440:kind==='embauba'?360:kind==='palm'?330:kind==='jucara'?210:kind==='tree'?(plant.scale<.85?310:390):310;
+        const useFar=isTreeSpecies && d>farCut*farCut;
+        if(useFar){
+          const key=`far@${sectorOf(x,z)}`;
+          let group=this.groups.get(key);
+          if(!group){
+            group={parts:[{geometria:this.farCanopyGeo,material:this.farCanopyMat}],geo:this.farCanopyGeo,material:this.farCanopyMat,scaleNorm:1,usarTint:true,glb:false,isFar:true,meshes:[],mesh:null,list:[],kind:'far',lod:3};
+            this.groups.set(key,group);
+          }
+          group.list.push(plant);
+          continue;
+        }
+        const lod=kind==='jucara'?0
+          :(kind==='grass' || kind==='restinga')?(d<42**2?0:1)
+          :(kind==='jequitiba' || kind==='figueira' || kind==='guapuruvu')?(d<68**2?0:d>160**2?2:1)
+          :(kind==='embauba' || kind==='paubrasil')?(d<62**2?0:d>145**2?2:1)
+          :(kind==='manaca' || kind==='amendoeira')?(d<58**2?0:d>140**2?2:1)
+          :(d<(kind==='palm'?78:kind==='tree'?54:48)**2?0:kind==='tree' && d>140**2?2:1);
+        const key=`${kind}${lod}@${sectorOf(x,z)}`;
         const existing=this.groups.get(key);
-        const skipGlb = kind === 'restinga';
+        const skipGlb = kind === 'restinga' || kind === 'jequitiba' || kind === 'figueira' || kind === 'guapuruvu' || kind === 'paubrasil' || kind === 'embauba' || kind === 'manaca' || kind === 'amendoeira' || kind === 'jucara';
         if(!existing || (!skipGlb && lod===0 && !existing.glb && obterEspecieCarregada(kind))){
           if(existing && !existing.glb){
             for(const m of (existing.meshes??[existing.mesh])){m?.removeFromParent();m?.dispose();}
             existing.geo?.dispose();
           }
-          const spec = skipGlb
-            ? { parts: [{ geometria: model(kind, lod), material: null }], scaleNorm: 1, usarTint: true, procedural: true }
-            : obterGeometriaPorLod(kind,lod,model);
-          this.groups.set(key,{parts:spec.parts,geo:spec.parts[0].geometria,scaleNorm:spec.scaleNorm,usarTint:spec.usarTint,glb:!spec.procedural,meshes:[],mesh:null,list:[]});
+          const spec = kind === 'jucara'
+            ? buildJucaraParts(this.jucaraTex,this.barkTex)
+            : skipGlb
+              ? { parts: [{ geometria: model(kind, lod), material: null }], scaleNorm: 1, usarTint: true, procedural: true }
+              : obterGeometriaPorLod(kind,lod,model);
+          this.groups.set(key,{parts:spec.parts,geo:spec.parts[0].geometria,scaleNorm:spec.scaleNorm,usarTint:spec.usarTint,glb:!spec.procedural,meshes:[],mesh:null,list:[],kind,lod});
         }
         this.groups.get(key).list.push(plant);
       }
     }
-    const obj=new Object3D();
+    const obj=this.scratchObj;
+    const farCol=new Color();
     for(const [key,group] of this.groups){
       const {list,parts}=group;
-      const cap=2**Math.ceil(Math.log2(Math.max(16,list.length)));
+      if(!list.length){
+        for(const m of group.meshes){m.count=0;m.visible=false;}
+        continue;
+      }
+      // Allocate generous power-of-2 capacity headroom to stop periodic GPU realloc freezes
+      const cap=2**Math.ceil(Math.log2(Math.max(32,Math.ceil(list.length*1.35))));
+      let grew=false;
       if(!group.meshes.length || list.length>group.meshes[0].instanceMatrix.count){
+        grew=true;
         for(const m of group.meshes){m.removeFromParent();m.dispose();}
         group.meshes=[];
+        const isHeroShadow=group.lod===0 && (group.kind==='tree' || group.kind==='jequitiba' || group.kind==='palm' || group.kind==='banana');
         for(let pIdx=0;pIdx<parts.length;pIdx++){
           const part=parts[pIdx];
           const mat=part.material??group.material??(part.geometria.attributes.uv?this.leaves:this.material);
           const m=new InstancedMesh(part.geometria,mat,cap);
-          m.castShadow=m.receiveShadow=key.endsWith('0');
+          m.castShadow=isHeroShadow;
+          m.receiveShadow=group.lod===0 && !group.isFar;
           if(m.castShadow)m.customDepthMaterial=part.depthMaterial??this.depth;
           m.name=parts.length>1?`Ilha Velha · ${key}[${pIdx}]`:'Ilha Velha · '+key;
           this.scene.add(m);
@@ -542,33 +1062,64 @@ export class IslandForest{
         group.mesh=group.meshes[0]??null;
       }
       const normScale=group.scaleNorm??1;
-      for(const m of group.meshes)m.count=list.length;
-      for(let i=0;i<list.length;i++){
-        const p=list[i];
-        obj.position.set(p.x,p.y,p.z);
-        obj.rotation.y=p.angle;
-        // Alternate tall, narrow crowns with lower spreading trees, raised to match the new canopy height.
-        const aspect=p.kind==='tree'?1+.23*Math.sin(p.angle*3):1;
-        const s=p.scale*normScale;
-        const hBoost=p.kind==='tree'?1.48:1;
-        const wBoost=p.kind==='tree'?1.12:1;
-        obj.scale.set(s*wBoost/aspect,s*aspect*hBoost,s*wBoost/aspect);
-        if(group.material)obj.scale.set(s,s*(.39+.16*Math.cos(p.angle)),s*.74);
-        obj.updateMatrix();
-        for(const m of group.meshes){
-          m.setMatrixAt(i,obj.matrix);
-          if(group.usarTint!==false)m.setColorAt(i,p.tint);
+      const isFarCanopy=group.lod===2;
+      const skirtBoost=isFarCanopy?1.28:1.0; // Distant canopy skirt closes bare mountain gaps cheaply!
+      for(const m of group.meshes){m.count=list.length;m.visible=visible;}
+      if(group.isFar){
+        for(let i=0;i<list.length;i++){
+          const p=list[i];
+          const isGiant=p.kind==='jequitiba';
+          const isPalm=p.kind==='palm'||p.kind==='jucara';
+          const crownR=(isGiant?7.2:isPalm?3.8:p.kind==='embauba'?4.4:5.1)*p.scale;
+          const crownH=(isGiant?14.5:isPalm?9.2:p.kind==='embauba'?10.8:8.6)*p.scale;
+          obj.position.set(p.x,p.y+crownH*0.86,p.z);
+          obj.rotation.set(0,p.angle,0);
+          obj.scale.set(crownR,crownR*(isPalm?0.48:isGiant?0.64:0.72),crownR);
+          obj.updateMatrix();
+          group.meshes[0].setMatrixAt(i,obj.matrix);
+          // Deep rich Atlantic Forest greens matching LOD 1/2 textured crowns (zero washed-out pastel!)
+          const shadeIdx=((i*7+Math.floor(Math.abs(p.x*0.3+p.z*0.5)))&255)%5;
+          const basePalette=[0x0c2406,0x112f08,0x19400c,0x225111,0x2d6115];
+          if(p.kind==='manaca' && (i%9===0))farCol.setHex(0x3a2a4a);
+          else if(p.kind==='embauba')farCol.setHex(0x284714);
+          else if(p.kind==='amendoeira')farCol.setHex(0x2b3e11);
+          else if(p.kind==='jequitiba')farCol.setHex(shadeIdx%2?0x112c08:0x1b420d);
+          else farCol.setHex(basePalette[shadeIdx]);
+          group.meshes[0].setColorAt(i,farCol);
+        }
+      }else{
+        for(let i=0;i<list.length;i++){
+          const p=list[i];
+          obj.position.set(p.x,p.y,p.z);
+          obj.rotation.y=p.angle;
+          // Alternate tall, narrow crowns with lower spreading trees, raised to match the new canopy height.
+          const aspect=p.kind==='tree'?1+.23*Math.sin(p.angle*3):1;
+          const s=p.scale*normScale;
+          const hBoost=p.kind==='tree'?1.48:1;
+          const wBoost=(p.kind==='tree'?1.12:1)*skirtBoost;
+          obj.scale.set(s*wBoost/aspect,s*aspect*hBoost,s*wBoost/aspect);
+          if(group.kind==='shoreStones')obj.scale.set(s,s*(.39+.16*Math.cos(p.angle)),s*.74);
+          obj.updateMatrix();
+          for(const m of group.meshes){
+            m.setMatrixAt(i,obj.matrix);
+            if(group.usarTint!==false)m.setColorAt(i,p.tint);
+          }
         }
       }
       for(const m of group.meshes){
         m.instanceMatrix.needsUpdate=true;
         if(m.instanceColor)m.instanceColor.needsUpdate=true;
+        // Always refresh boundingSphere when sector membership changes so native frustum culling is exact!
         m.computeBoundingSphere();
       }
     }
   }
 
   clear(tiles){
+    if(this.jucaraTex){
+      this.jucaraTex.dispose();
+      this.jucaraTex=null;
+    }
     if(this.barkTex){
       this.barkTex.dispose();
       this.barkTex=null;
@@ -586,12 +1137,15 @@ export class IslandForest{
     }
     for(const tile of tiles)tile.plants=tile.stones=null;
     for(const group of this.groups.values()){
-      if(!group.glb)group.material?.dispose();
+      if(!group.glb && !group.isFar){
+        group.material?.dispose();
+        for(const p of (group.parts??[])){p.material?.dispose();p.geometria?.dispose();}
+      }
       for(const m of (group.meshes??[group.mesh])){
         m?.removeFromParent();
         m?.dispose();
       }
-      if(!group.glb)group.geo?.dispose();
+      if(!group.glb && !group.isFar)group.geo?.dispose();
     }
     this.groups.clear();
     this.last=null;

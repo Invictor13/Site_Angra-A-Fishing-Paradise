@@ -146,6 +146,7 @@ export class Ocean {
       boatTrailMeta: { value: this.wake.boatTrailMeta },
       boatWakeBounds: { value: this.wake.boatBounds },
       boatTravel: { value: 0 },
+      uMgRoots: { value: Array.from({ length: 36 }, () => new Vector4(0, -9999, 0, 0)) },
     };
 
     this.spray=createSpray(scene,this.uniforms,seaLevel);

@@ -1,12 +1,15 @@
 import { MathUtils, Vector3 } from 'three';
 
 export class FreeFlight {
-  constructor(playerCamera, target, seaLevel) {
+  constructor(playerCamera, target, seaLevel, floorAt = null) {
     this.playerCamera = playerCamera;
     this.camera = playerCamera.clone(false);
     this.camera.rotation.order = 'YXZ';
     this.target = target;
-    this.minimumHeight = seaLevel + 1.3;
+    this.seaLevel = seaLevel;
+    // Allow diving freely underwater down to the seabed (safety limit -45 m below sea level)
+    this.minimumHeight = seaLevel - 45;
+    this.floorAt = floorAt;
     this.velocity = new Vector3();
     this.desired = new Vector3();
   }
@@ -33,8 +36,10 @@ export class FreeFlight {
       .clampLength(0, 1).multiplyScalar(sprint ? 75 : 14);
     this.velocity.lerp(this.desired, 1 - Math.exp(-9 * dt));
     camera.position.addScaledVector(this.velocity, dt);
-    if (camera.position.y < this.minimumHeight) {
-      camera.position.y = this.minimumHeight;
+    const floorY = this.floorAt ? this.floorAt(camera.position.x, camera.position.z) : null;
+    const minY = Math.max(this.minimumHeight, Number.isFinite(floorY) ? floorY + 0.45 : this.minimumHeight);
+    if (camera.position.y < minY) {
+      camera.position.y = minY;
       this.velocity.y = 0;
     }
   }

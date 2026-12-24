@@ -15,8 +15,13 @@ export const sites = [
 
 export const referenceReef = { id: 'Recife', name: 'Recife de referência', x: 44, z: -15, radius: 16, fish: 'Sargo' };
 
+export const islandHabitats = [
+  { id: 'LagoMata', name: 'Lago da Mata', x: 1390.7, z: -155.8, radius: 28, fish: 'Parati' },
+  { id: 'Mangue', name: 'Estuário do Mangue', x: 1372.8, z: -266.8, radius: 48, fish: 'Robalo' },
+];
+
 export function fishingSite(point) {
-  return [...sites, referenceReef].find(site => Math.hypot(point.x - site.x, point.z - site.z) < site.radius)
+  return [...sites, referenceReef, ...islandHabitats].find(site => Math.hypot(point.x - site.x, point.z - site.z) < site.radius)
     ?? offshoreSite(point.x, point.z) ?? { name: 'Águas da Bonfim', fish: null };
 }
 

@@ -94,7 +94,7 @@ export function distToForestTrail(u, v) {
     const d = distToPolyline(u, v, FOREST_TRAILS[i].pts);
     if (d < best) best = d;
   }
-  const padD = hypot(u - 218, v - 225.2) - 3.6;
+  const padD = hypot(u - 211.5, v - 225.5) - 4.6;
   if (padD < best) best = max(0, padD);
   return best;
 }

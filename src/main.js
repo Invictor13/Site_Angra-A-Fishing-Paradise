@@ -90,6 +90,13 @@ async function start() {
   await Promise.all([seabed.prepare(), habitats.load(), loadReefMaps(underwater,renderer)
     .then(()=>habitats.loadReference())]);
   ilhaVelha.setSurfaceMaps(underwater.reefMaps,underwater);
+ilhaVelha.rendererRef=renderer;
+const fallMistHud=typeof document!=='undefined'?Object.assign(document.createElement('div'),{style:'position:fixed;inset:0;pointer-events:none;z-index:12;opacity:0;transition:opacity .25s ease;background:radial-gradient(circle at 50% 50%,rgba(235,248,252,0) 42%,rgba(215,240,246,.34) 100%);'}):null;
+if(fallMistHud)document.body.appendChild(fallMistHud);
+  const vilaWelcome=typeof document!=='undefined'?document.getElementById('vila-velha-welcome'):null;
+  const vilaWelcomeSub=vilaWelcome?.querySelector('.vila-welcome-sub');
+  let vilaState='idle'; // 'idle' | 'loading' | 'leaving' | 'done'
+  let vilaShownAt=0, vilaLeaveAt=0;
   const updateCoast=trackIslandCoast(ocean,ilhaVelha.survey);
   await reportBoot(84, 'Modelando vegetação costeira e prainha…');
   const selectShoreDetails=populateBonfimNature(bonfim.model, ocean, underwater);
@@ -324,7 +331,12 @@ async function start() {
   savePlayAtmosphere();
   const tourOpen = document.getElementById('tour-open');
   const flightOpen = document.getElementById('flight-open');
-  const freeFlight = new FreeFlight(camera, new Vector3(0, 4, 0), ocean.seaLevel);
+  const freeFlight = new FreeFlight(camera, new Vector3(0, 4, 0), ocean.seaLevel, (x, z) => {
+    const bed = bedHeight(x, z);
+    const isle = ilhaVelha.survey ? ilhaVelha.survey(x, z) : null;
+    const h = Number.isFinite(isle) && isle > bed ? isle : bed;
+    return ocean.seaLevel + h;
+  });
   const autoTour = new AutoTour(camera, ocean, weather, renderer, active => {
     if (active && !firstPlay) savePlayAtmosphere();
     mode = active ? 'tour' : 'menu';
@@ -455,10 +467,22 @@ async function start() {
           return;
         }
       }
-      anchorNoticeFor = Math.max(0, anchorNoticeFor - dt); player.seaLevel = ocean.seaLevel;
+      anchorNoticeFor = Math.max(0, anchorNoticeFor - dt);
+      player.seaLevel = ocean.seaLevel;
+      const riverHit = !boat.aboard ? ilhaVelha.waterAt?.(player.eye.x, player.eye.z) : null;
+      const seaSurface = ocean.surface(player.eye.x, player.eye.z);
+      const waterSurface = riverHit && riverHit.level > seaSurface ? riverHit.level : seaSurface;
+      player.waterLevel = riverHit && riverHit.level > ocean.seaLevel ? riverHit.level : ocean.seaLevel;
+      if (riverHit && riverHit.level > ocean.seaLevel) {
+        player.current.x = riverHit.flowX * riverHit.speed;
+        player.current.z = riverHit.flowZ * riverHit.speed;
+      } else {
+        player.current.x = 0;
+        player.current.z = 0;
+      }
       const movement = input.movement();
       protagonist.controls(commands, movement, player, rodActive);
-      const depth = boat.aboard ? 0 : ocean.surface(player.eye.x,player.eye.z)-player.eye.y;
+      const depth = boat.aboard ? 0 : waterSurface - player.eye.y;
       dive.update(dt,depth,movement,player.pace,commands.lamp);
       if (commands.photo) {
         if (hud.selectedSlot === 3) {
@@ -489,7 +513,19 @@ async function start() {
           if (!boat.anchored && Math.abs(boat.speed) > .02) {
             boat.pilot(fixedStep, { forward: 0, strafe: 0, brake: true });
           }
-          if (!boat.anchored && Math.abs(boat.speed) <= .02) boat.snapshotStep(); player.move(fixedStep, movement, ocean.surface(player.eye.x, player.eye.z));
+          if (!boat.anchored && Math.abs(boat.speed) <= .02) boat.snapshotStep();
+          const stepRiver = ilhaVelha.waterAt?.(player.eye.x, player.eye.z);
+          const stepSea = ocean.surface(player.eye.x, player.eye.z);
+          const stepSurface = stepRiver && stepRiver.level > stepSea ? stepRiver.level : stepSea;
+          player.waterLevel = stepRiver && stepRiver.level > ocean.seaLevel ? stepRiver.level : ocean.seaLevel;
+          if (stepRiver && stepRiver.level > ocean.seaLevel) {
+            player.current.x = stepRiver.flowX * stepRiver.speed;
+            player.current.z = stepRiver.flowZ * stepRiver.speed;
+          } else {
+            player.current.x = 0;
+            player.current.z = 0;
+          }
+          player.move(fixedStep, movement, stepSurface);
           boat.keepPlayerOutside(player);
         }
         elapsed -= fixedStep;
@@ -538,6 +574,8 @@ async function start() {
           : h < 1.1 ? 'areia'
           : ilhaVelhaAqui ? (h > 30 ? 'pedra' : 'mata')
           : 'pedra';
+        const rAudio = ilhaVelha.river?.audioWeights?.(player.eye);
+        const mgAudio = ilhaVelha.mangrove?.audioWeight?.(player.eye) ?? 0;
         audio.ambience(dt, {
           surface,
           pace: boat.aboard ? 0 : player.pace,
@@ -547,6 +585,9 @@ async function start() {
           submerged: dive.submerged,
           sea: boat.aboard ? 1 : Math.max(0, Math.min(1, 1.15 - h / 16)),
           forest: ilhaVelhaAqui ? (h > 2 ? 1 : .45) : .35,
+          waterfall: rAudio?.waterfall ?? 0,
+          rapids: rAudio?.rapids ?? 0,
+          mangrove: mgAudio,
           daylight: ocean.uniforms.daylight.value,
           rain: ocean.uniforms.rain.value,
           gust: weather.uniforms.gust?.value ?? 0,
@@ -639,8 +680,44 @@ async function start() {
     ocean.trackSchool(school.center);
     if (mode === 'play') ocean.trackSwimmer(player);
     ocean.follow(activeCamera);
-    ilhaVelha.update(destination===1?{position:boat.ports[1].landing}:activeCamera,
-      ocean.uniforms.immersed.value,ocean.time,ocean.uniforms.daylight.value,weather.hour,destination===1);
+    const ilhaTarget = destination===1 ? {position:boat.ports[1].landing} : activeCamera;
+    const ilhaDist = Math.hypot(ilhaTarget.position.x - 1504, ilhaTarget.position.z - 64);
+    const isSubmerged = ocean.uniforms.immersed.value > 0.34;
+    const activeArrival = (mode === 'play' || mode === 'flight') && !isSubmerged;
+    // Trigger full-island preload + wind-blown welcome banner on approaching Ilha Velha / igrejinha!
+    if (ilhaDist > 1260 && vilaState === 'done') vilaState = 'idle';
+    if (activeArrival && ilhaDist < 1070 && vilaState === 'idle' && !ilhaVelha.allLoaded) {
+      vilaState = 'loading';
+      vilaShownAt = now;
+      if (vilaWelcome) {
+        vilaWelcome.hidden = false;
+        vilaWelcome.classList.remove('is-blowing-away');
+        void vilaWelcome.offsetWidth;
+        vilaWelcome.classList.add('is-visible');
+      }
+      if (vilaWelcomeSub) vilaWelcomeSub.textContent = 'Carregando a mata, o rio e a vila…';
+    }
+    // Let the crisp banner paint and start its wind animation for ~220ms before heavy preload starts!
+    const forcePreload = destination === 1 || (vilaState === 'loading' && (now - vilaShownAt) > 220);
+    ilhaVelha.update(ilhaTarget,
+      ocean.uniforms.immersed.value,ocean.time,ocean.uniforms.daylight.value,weather.hour,forcePreload);
+    if (vilaState === 'loading' && (ilhaVelha.allLoaded || (now - vilaShownAt) > 9000) && (now - vilaShownAt) > 1550) {
+      vilaState = 'leaving';
+      vilaLeaveAt = now;
+      if (vilaWelcomeSub) vilaWelcomeSub.textContent = 'Boa estadia';
+      vilaWelcome?.classList.remove('is-visible');
+      vilaWelcome?.classList.add('is-blowing-away');
+    } else if (vilaState === 'leaving' && (now - vilaLeaveAt) > 1200) {
+      vilaState = 'done';
+      if (vilaWelcome) {
+        vilaWelcome.hidden = true;
+        vilaWelcome.classList.remove('is-blowing-away');
+      }
+    }
+    if(fallMistHud){
+      const fm=(mode==='play'||mode==='flight') && ilhaVelha.river?.inFallMist ? ilhaVelha.river.inFallMist(activeCamera.position) : 0;
+      fallMistHud.style.opacity=(fm*0.85).toFixed(3);
+    }
     story.update(dt,mode==='play'&&!photograph,activeCamera,ilhaVelha.village);
     shoreline.update(ocean,activeCamera.position);
     beachFauna.update(activeCamera,ocean.time);
@@ -653,7 +730,9 @@ async function start() {
       ? autoTour.lamp
       : mode === 'menu' && firstPlay && !pausedFromFlight
         ? showcase.lamp
-        : mode === 'play' && dive.submerged && dive.lamp ? dive.strength : 0;
+        : mode === 'flight' && activeCamera.position.y < ocean.seaLevel - 2.5
+          ? 0.72
+          : mode === 'play' && dive.submerged && dive.lamp ? dive.strength : 0;
     underwater.update(activeCamera);
     const immersed=ocean.uniforms.immersed.value>.34;
     const surfaceVisibility=!immersed && visibleWater(activeCamera,ocean.seaLevel,coast.coastFloor.value)

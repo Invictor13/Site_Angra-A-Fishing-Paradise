@@ -20,6 +20,8 @@ export class Player {
     this.spawn = spawn;
     this.spawnYaw = spawnYaw;
     this.seaLevel = seaLevel;
+    this.waterLevel = seaLevel;
+    this.current = { x: 0, z: 0 };
     this.feet = new Vector3();
     this.eye = new Vector3();
     this.velocity = new Vector3();
@@ -103,7 +105,7 @@ export class Player {
       stayLow = this.probe.distanceToSquared(this.feet) > .025 ** 2;
     }
     this.crouched = !this.swimming && (stayLow || (crouch && this.grounded));
-    const wading = !this.swimming && this.feet.y < this.seaLevel - 0.13;
+    const wading = !this.swimming && this.feet.y < this.waterLevel - 0.13;
     if (this.jumpBuffer > 0 && this.grounded && !this.crouched && !this.swimming && !wading) {
       this.verticalVelocity = launchSpeed;
       this.grounded = false;
@@ -123,6 +125,12 @@ export class Player {
     }
     this.velocity.lerp(this.desired, 1 - Math.exp(-acceleration * dt));
     this.delta.copy(this.velocity).multiplyScalar(dt);
+    // Apply gentle downstream river current when wading or swimming in moving water
+    if (this.swimming || wading) {
+      const drag = this.swimming ? 0.92 : 0.42;
+      this.delta.x += this.current.x * drag * dt;
+      this.delta.z += this.current.z * drag * dt;
+    }
 
     if (this.swimming) this.swim(dt, vertical, surface, sprint);
     else this.walk(dt, surface, resting);
@@ -165,7 +173,7 @@ export class Player {
     if (this.grounded) this.verticalVelocity = 0;
     this.eye.copy(feet).y += resting === 'lie' ? .30 : resting === 'sit' ? 1.19 : eyeHeight - (this.crouched ? .29 : 0);
 
-    if (feet.y < this.seaLevel - 0.86) {
+    if (feet.y < this.waterLevel - 0.86) {
       this.swimming = true;
       this.eye.y = Math.min(this.eye.y, surface + 0.13);
       this.verticalVelocity = 0;
@@ -182,7 +190,7 @@ export class Player {
 
     candidate.copy(eye).add(delta);
     candidate.y = Math.min(surface + 0.16, candidate.y + this.verticalVelocity * dt);
-    if (candidate.y < this.seaLevel - .26) {
+    if (candidate.y < this.waterLevel - .26) {
       candidate.y = Math.max(bedHeight(candidate.x, candidate.z) + this.seaLevel + swimRadius, candidate.y);
     }
     candidate.y -= swimRadius;
@@ -194,7 +202,7 @@ export class Player {
 
     if (eye.y < surface - 0.20) return;
     const ground = collision.ground(eye, 0.19, 0.92);
-    if (ground === null || ground < this.seaLevel - 0.68) return;
+    if (ground === null || ground < this.waterLevel - 0.68) return;
 
     this.probe.copy(eye).y = ground + 0.008;
     this.stepped.copy(this.probe);
@@ -213,9 +221,9 @@ export class Player {
   }
 
   get mode() {
-    if (this.eye.y < this.seaLevel - 0.12) return 'dive';
+    if (this.eye.y < this.waterLevel - 0.12) return 'dive';
     if (this.swimming) return 'swim';
-    if (this.feet.y < this.seaLevel - 0.08) return 'wade';
+    if (this.feet.y < this.waterLevel - 0.08) return 'wade';
     return 'walk';
   }
 }

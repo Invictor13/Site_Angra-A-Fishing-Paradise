@@ -10,6 +10,7 @@ export class WorldAudio {
     this.wasGrounded = true;
     this.fallSpeed = 0;
     this.nextBird = 0;
+    this.nextSnap = 0;
     this.previousCaught = 0;
     this.seaLevel = 0;
     if (typeof window !== 'undefined') {
@@ -126,6 +127,13 @@ export class WorldAudio {
     this.lfo(this.leaves.filter.frequency, 2600, 700, .11);
     // Chuva: banda alta contínua, só aparece com o clima.
     this.rainLayer = this.layer('bandpass', 3400, .35);
+    // === FASE 3: Camadas espaciais 3D (cachoeira, corredeira sob a ponte e estuário do mangue) ===
+    this.waterfallLow = this.layer('lowpass', 280, .6);
+    this.waterfallHigh = this.layer('bandpass', 1650, .42);
+    this.rapidsLayer = this.layer('bandpass', 980, .55);
+    this.lfo(this.rapidsLayer.filter.frequency, 980, 260, .45);
+    this.mangroveLayer = this.layer('bandpass', 520, .52);
+    this.lfo(this.mangroveLayer.filter.frequency, 520, 140, .18);
   }
 
   // Rajada curta de ruído filtrado: passo, splash, papel, arremesso.
@@ -238,6 +246,16 @@ export class WorldAudio {
     this.wind.gain.gain.setTargetAtTime((.012 + gust * .05 + sea * .012) * under, now, .4);
     this.leaves.gain.gain.setTargetAtTime(forest * (.014 + gust * .045) * under, now, .4);
     this.rainLayer.gain.gain.setTargetAtTime(rain * .05 * under, now, .5);
+    // Camadas espaciais da Ilha Velha (atenuação natural por distância + abafamento submerso)
+    const wf = clamp01(env.waterfall), rp = clamp01(env.rapids), mg = clamp01(env.mangrove);
+    this.waterfallLow?.gain.gain.setTargetAtTime(wf * .095 * (env.submerged ? .32 : 1), now, .22);
+    this.waterfallHigh?.gain.gain.setTargetAtTime(wf * .048 * under, now, .22);
+    this.rapidsLayer?.gain.gain.setTargetAtTime(rp * .042 * under, now, .22);
+    this.mangroveLayer?.gain.gain.setTargetAtTime(mg * .026 * under, now, .3);
+    if (mg > .25 && !env.submerged && now >= this.nextSnap) {
+      this.burst({ type: 'highpass', from: 2600 + Math.random() * 1400, duration: .035, volume: .012 * mg, q: 1.6, attack: .003 });
+      this.nextSnap = now + 1.4 + Math.random() * 3.8;
+    }
 
     // Passos sincronizados com a distância percorrida.
     if (env.grounded && !env.swimming && env.pace > .35) {
@@ -337,7 +355,7 @@ export class WorldAudio {
       this.breath.gain.setTargetAtTime(0, now, .05);
     }
     this.water?.gain.setTargetAtTime(0, now, .12);
-    for (const layer of [this.sea, this.wind, this.leaves, this.rainLayer]) {
+    for (const layer of [this.sea, this.wind, this.leaves, this.rainLayer, this.waterfallLow, this.waterfallHigh, this.rapidsLayer, this.mangroveLayer]) {
       layer?.gain.gain.setTargetAtTime(0, now, .18);
     }
     this.seaLevel = 0;

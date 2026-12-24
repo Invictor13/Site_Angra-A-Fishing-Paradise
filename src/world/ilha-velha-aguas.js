@@ -40,3 +40,68 @@ export function riverChart({origin,forward:f}){
     z:origin.z+(v-46)*f.z+(u-429)*f.x,level,r
   }));
 }
+
+/**
+ * Builds a fast world-space water surface & flow sampler for the Ilha Velha river
+ * and Lago da Mata. Returns `{ level, width, dist, flowX, flowZ, speed, fall }`
+ * when (x, z) lies inside the river/lake channel, or `null` otherwise.
+ */
+export function createRiverWaterSampler({origin,forward:f,sea=0}){
+  const pts=new Array(riverRows.length);
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(let i=0;i<riverRows.length;i++){
+    const [u,v,nx,nz,h,r]=riverRows[i];
+    const x=origin.x+(v-46)*f.x-(u-429)*f.z;
+    const z=origin.z+(v-46)*f.z+(u-429)*f.x;
+    // Match visual channel width (r * 1.11 in ilha-velha-rio.js) with tiny bank margin
+    const halfW=r*1.14;
+    if(x-halfW<minX)minX=x-halfW;
+    if(x+halfW>maxX)maxX=x+halfW;
+    if(z-halfW<minZ)minZ=z-halfW;
+    if(z+halfW>maxZ)maxZ=z+halfW;
+    // Downstream tangent perpendicular to (nx, nz) — points toward the sea
+    const prev=i>0?riverRows[i-1]:riverRows[i];
+    const next=i<riverRows.length-1?riverRows[i+1]:riverRows[i];
+    const du=next[0]-prev[0],dv=next[1]-prev[1];
+    const len=Math.hypot(du,dv)||1;
+    const tu=du/len,tv=dv/len;
+    const flowX=tv*f.x-tu*f.z;
+    const flowZ=tv*f.z+tu*f.x;
+    const drop=Math.max(0,prev[4]-next[4]);
+    const fall=Math.min(1,drop*1.5);
+    // Stronger physical push in the spillway & rapids, calm in the widened Lago da Mata
+    const calm=u>173 && u<227 ? 0.12 : 1.0;
+    const speed=(0.38+fall*1.95)*calm;
+    pts[i]={x,z,level:sea+h,halfW,flowX,flowZ,speed,fall,nx,nz};
+  }
+  const hit={level:sea,width:0,dist:0,flowX:0,flowZ:0,speed:0,fall:0};
+  return (x,z)=>{
+    if(x<minX || x>maxX || z<minZ || z>maxZ)return null;
+    let best=null,bestRatio=1.0,bestD2=Infinity;
+    for(let i=0;i<pts.length;i++){
+      const p=pts[i];
+      // Once the river reaches sea level at the mangrove mouth, let ocean.js own water height
+      // so the player NEVER switches back and forth between two overlapping water planes!
+      if(p.level<=sea+0.08)continue;
+      const dx=x-p.x,dz=z-p.z;
+      const d2=dx*dx+dz*dz;
+      const maxD=p.halfW;
+      if(d2>maxD*maxD)continue;
+      const ratio=Math.sqrt(d2)/maxD;
+      if(d2<bestD2 || (best===null && ratio<=1.0)){
+        best=p;
+        bestRatio=ratio;
+        bestD2=d2;
+      }
+    }
+    if(!best)return null;
+    hit.level=best.level;
+    hit.width=best.halfW;
+    hit.dist=bestRatio;
+    hit.flowX=best.flowX;
+    hit.flowZ=best.flowZ;
+    hit.speed=best.speed*(1-0.35*bestRatio);
+    hit.fall=best.fall;
+    return hit;
+  };
+}
