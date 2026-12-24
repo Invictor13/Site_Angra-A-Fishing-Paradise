@@ -236,7 +236,11 @@ export const oceanFragment = `
   uniform vec3 practiceLure;
   uniform vec2 schoolCenter;
   uniform vec4 wadePose;
-  uniform vec4 uMgRoots[36];
+  uniform vec4 uMgRoots[20];
+  uniform float uMgSurge;
+  uniform vec2 uMgFlowDir;
+  uniform vec4 uRiverCutA;
+  uniform float uRiverCutR;
   uniform float motor, tide, tideFlow;
   varying vec3 world;
   ${atmosphereGLSL}
@@ -303,6 +307,18 @@ export const oceanFragment = `
 
   void main() {
     if (insideHull(world)) discard;
+    if (uRiverCutR > 0.1) {
+      vec2 rcA = uRiverCutA.xy;
+      vec2 rcB = uRiverCutA.zw;
+      vec2 rcAB = rcB - rcA;
+      float rcLen2 = max(1e-4, dot(rcAB, rcAB));
+      float rcT = clamp(dot(world.xz - rcA, rcAB) / rcLen2, 0.0, 1.0);
+      vec2 rcClose = rcA + rcAB * rcT;
+      float rcDist = length(world.xz - rcClose);
+      // Strictly discard ocean inside the river channel so ONLY the river surface exists there!
+      float rcHalf = uRiverCutR * (1.0 - smoothstep(0.74, 0.90, rcT) * 0.16);
+      if (rcT > 0.0 && rcT < 0.87 && rcDist < rcHalf) discard;
+    }
     vec2 p = world.xz;
     vec3 ray = world - cameraPosition;
     float range = length(ray);
@@ -576,40 +592,94 @@ export const oceanFragment = `
       float mgRootFoam = 0.0;
       if (mangroveWater > 0.001) {
         // Mirror-calm sheltered estuary surface: damp waves so lush green-gold canopy reflections pop (ref 06!)
-        slope *= mix(1.0, 0.24, mangroveWater);
+        float mgGustMask = smoothstep(0.32, 0.80, texture2D(oceanAtlas, p * 0.024 - windDir * time * (0.14 + gust * 0.22)).a);
+        float mgGustRip = mgGustMask * (0.10 + gust * 0.52) * mangroveWater;
+        slope *= mix(1.0, 0.20 + mgGustRip * 0.45, mangroveWater);
+        // Wind-driven capillary ripples sweeping across the mirror surface during gusts
+        if (mgGustRip > 0.02 && range < 130.0) {
+          vec2 mgChop = texture2D(oceanAtlas, p * 0.42 - windDir * time * (0.55 + gust * 0.9)).ar - 0.5;
+          slope += mgChop * 0.14 * mgGustRip * (1.0 - smoothstep(65.0, 130.0, range));
+        }
+        // Crisp rain-drop impact rings sparkling across the sheltered mangrove mirror
+        if (rain > 0.05 && range < 34.0) {
+          float mgRainFade = rain * (1.0 - smoothstep(14.0, 34.0, range)) * mangroveWater;
+          vec3 mgDrop = rainRipples(p * 1.18 + vec2(3.7, -5.1));
+          slope += mgDrop.xy * 0.22 * mgRainFade;
+          mgRootFoam = max(mgRootFoam, mgDrop.z * mgRainFade * 0.36);
+        }
         normal = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 tanninDeep = vec3(0.014, 0.042, 0.018);
         vec3 tanninShallow = vec3(0.044, 0.068, 0.026);
         vec3 mgCol = mix(tanninDeep, tanninShallow, clamp(shallowTurquoise * 0.85, 0.0, 1.0));
+        // Subtle rain silt darkening inside the mangrove itself
+        mgCol = mix(mgCol, vec3(0.068, 0.056, 0.026), clamp(uMgSurge * 0.65 + rain * 0.25, 0.0, 0.78));
         // Subtle canopy dappled shade painted straight on shallow estuary water (zero shadow-map cost!)
         float mgDapple = smoothstep(0.32, 0.78, atlasA.a * 0.62 + currentField * 0.38);
         mgCol *= mix(0.62, 1.12, mgDapple);
         pigment = mix(pigment, mgCol, mangroveWater * 0.94);
-        fresnel = mix(fresnel, max(fresnel, 0.42), mangroveWater * 0.78);
+        float mgFres = mix(0.42, 0.58, twilight * (1.0 - rain * 0.6));
+        fresnel = mix(fresnel, max(fresnel, mgFres), mangroveWater * 0.80);
         clearWindow *= (1.0 - mangroveWater * 0.90);
-        // Reactive tide/river-outflow ripples & delicate foam crescents hitting submerged mangrove prop roots!
-        if (range < 95.0) {
-          vec2 mgFlow = vec2(-0.42, -0.91);
+        // Reactive tide/river-outflow ripples & soft downstream foam wakes flowing with uMgFlowDir!
+        // Early-out outside mangrove mask: ZERO loop cost across the open ocean!
+        if (mangroveWater > 0.005 && range < 95.0) {
+          vec2 mgFlow = normalize(uMgFlowDir + vec2(1e-5));
           vec2 mgPerp = vec2(-mgFlow.y, mgFlow.x);
-          for (int i = 0; i < 36; i++) {
+          // Sample organic water streaks ADVECTED strictly downstream along mgFlow (zero static spiderwebs!)
+          vec2 mgUV = p * 0.28 - mgFlow * (time * (0.34 + uMgSurge * 0.28));
+          vec2 mgUV2 = p * 0.56 - mgFlow * (time * (0.52 + uMgSurge * 0.36));
+          float softFoamA = texture2D(oceanAtlas, mgUV).r;
+          float softFoamB = texture2D(oceanAtlas, mgUV2).a;
+          float organicFoam = smoothstep(0.30, 0.78, softFoamA * 0.62 + softFoamB * 0.48);
+          for (int i = 0; i < 20; i++) {
             if (uMgRoots[i].w < 0.5) continue;
             vec2 toR = p - uMgRoots[i].xy;
             float r = uMgRoots[i].z;
-            float maxD = r * 2.4;
+            float maxD = r * 2.6;
             if (abs(toR.x) > maxD || abs(toR.y) > maxD) continue;
             float d = length(toR);
             if (d > maxD) continue;
             float along = dot(toR, mgFlow) / max(0.1, r);
             float across = abs(dot(toR, mgPerp)) / max(0.1, r);
             float dr = d / max(0.1, r);
-            float rip = sin(d * 10.5 - time * 3.8) * exp(-(d - r * 0.45) * 1.15) * smoothstep(0.18, 0.55, dr);
-            slope += normalize(toR + vec2(1e-4)) * rip * 0.14 * mangroveWater;
-            // Subtle directional current crescent & trailing wake against the submerged wood
-            float lace = smoothstep(0.32, 0.72, atlasB.g * 0.65 + atlasA.a * 0.45);
-            float frontHit = smoothstep(0.12, -0.65, along) * (1.0 - smoothstep(0.05, 0.45, abs(dr - 0.88))) * lace;
-            float trail = smoothstep(0.0, 0.45, along) * (1.0 - smoothstep(0.45, 2.1, along)) * exp(-pow(abs(across - (0.34 + max(0.0, along) * 0.25)) / 0.24, 2.0)) * lace;
-            mgRootFoam = max(mgRootFoam, (frontHit * 0.55 + trail * 0.42) * mangroveWater);
+            float rip = sin(along * 8.5 - time * 3.2) * exp(-max(0.0, d - r * 0.35) * 1.15) * smoothstep(-0.35, 0.35, along);
+            slope += mgFlow * rip * 0.11 * mangroveWater;
+            // Upstream impact crescent (water hitting trunk) + gentle feathery wake trailing DOWNSTREAM
+            float frontHit = smoothstep(0.18, -0.58, along) * (1.0 - smoothstep(0.04, 0.38, abs(dr - 0.72))) * organicFoam;
+            float wakeSpread = 0.28 + max(0.0, along) * 0.22;
+            float trail = smoothstep(-0.05, 0.42, along) * (1.0 - smoothstep(0.42, 2.35, along))
+              * exp(-pow(abs(across - wakeSpread) / 0.26, 2.0)) * organicFoam;
+            float leeSoft = smoothstep(0.12, 0.65, along) * (1.0 - smoothstep(0.65, 1.85, along))
+              * exp(-across * across * 3.4) * softFoamB * 0.45;
+            mgRootFoam = max(mgRootFoam, (frontHit * 0.44 + trail * 0.48 + leeSoft) * mangroveWater * (0.85 + uMgSurge * 0.35));
           }
+        }
+      }
+
+      // Muddy freshwater outflow plume spreading from the mangrove mouth into the turquoise bay during rain/flood!
+      float plumeAmt = clamp(uMgSurge * 0.95 + rain * 0.35, 0.0, 1.0);
+      if (plumeAmt > 0.02 && waterDepth < 18.0) {
+        vec2 mgOut = normalize(uMgFlowDir + vec2(1e-5));
+        vec2 mgSide = vec2(-mgOut.y, mgOut.x);
+        vec2 plOrigin = vec2(1366.0, -278.0);
+        vec2 plRel = p - plOrigin;
+        float plAlong = dot(plRel, mgOut);
+        float plAcross = dot(plRel, mgSide);
+        float plReach = 34.0 + plumeAmt * 78.0;
+        float plWidth = 24.0 + max(0.0, plAlong) * 0.52 + plumeAmt * 22.0;
+        float plSwirl = (atlasA.a - 0.5) * 0.42 + (atlasB.g - 0.5) * 0.26;
+        float plDist = length(vec2(plAcross / plWidth, (plAlong - plReach * 0.42) / (plReach * 0.58))) + plSwirl * 0.45;
+        float plMask = (1.0 - smoothstep(0.32, 1.06, plDist)) * smoothstep(-16.0, 18.0, plAlong);
+        plMask *= (1.0 - smoothstep(10.0, 18.0, waterDepth)) * plumeAmt;
+        if (plMask > 0.001) {
+          vec3 siltDeep = vec3(0.095, 0.072, 0.030);
+          vec3 siltEdge = vec3(0.165, 0.128, 0.056);
+          vec3 siltCol = mix(siltEdge, siltDeep, smoothstep(0.18, 0.85, plMask));
+          pigment = mix(pigment, siltCol, plMask * 0.78);
+          clearWindow *= (1.0 - plMask * 0.84);
+          // Delicate mixing foam ribbon along the leading freshwater/saltwater convergence front
+          float frontRibbon = smoothstep(0.76, 0.92, plDist) * (1.0 - smoothstep(0.92, 1.05, plDist));
+          mgRootFoam = max(mgRootFoam, frontRibbon * plumeAmt * 0.26 * smoothstep(0.35, 0.78, atlasB.g));
         }
       }
 

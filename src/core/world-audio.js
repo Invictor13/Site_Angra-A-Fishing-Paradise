@@ -13,13 +13,24 @@ export class WorldAudio {
     this.nextSnap = 0;
     this.previousCaught = 0;
     this.seaLevel = 0;
+    this.music = null;
+    this.musicTarget = null;
+    this.musicUnlocked = false;
+    this.initMusic();
     if (typeof window !== 'undefined') {
+      const unlock = () => {
+        this.musicUnlocked = true;
+        if (this.musicTarget) this.ensureMusicPlaying(this.musicTarget);
+      };
+      window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+      window.addEventListener('keydown', unlock, { once: true, passive: true });
       window.addEventListener('keydown', event => {
         if (event.code !== 'KeyO' || event.repeat) return;
         this.muted = !this.muted;
         if (this.master && this.context) {
           this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.context.currentTime, .05);
         }
+        this.syncMusicMute();
         this.badge(this.muted ? '🔇 Som desligado (O)' : '🔊 Som ligado (O)');
       });
     }
@@ -39,6 +50,69 @@ export class WorldAudio {
       clearTimeout(this.badgeTimer);
       this.badgeTimer = setTimeout(() => { this.badgeEl.style.opacity = '0'; }, 1600);
     } catch { /* sem badge, sem problema */ }
+  }
+
+  initMusic() {
+    if (typeof Audio === 'undefined') return;
+    const makeTrack = (src, preloadMode = 'auto') => {
+      try {
+        const el = new Audio(src);
+        el.loop = true;
+        el.preload = preloadMode;
+        el.volume = 0;
+        return { el, vol: 0 };
+      } catch {
+        return null;
+      }
+    };
+    const menu = makeTrack('./modelos/Audio/tema-menu.mp3', 'auto');
+    const island = makeTrack('./modelos/Audio/tema-ilha-velha.mp3', 'none');
+    if (menu || island) this.music = { menu, island };
+  }
+
+  ensureMusicPlaying(name) {
+    const track = this.music?.[name];
+    if (!track || this.muted || track.playPending) return;
+    if (track.el.paused) {
+      track.playPending = true;
+      track.el.play().catch(() => { /* aguardando interação do usuário (autoplay) */ }).finally(() => { track.playPending = false; });
+    }
+  }
+
+  syncMusicMute() {
+    if (!this.music) return;
+    for (const key of ['menu', 'island']) {
+      const tr = this.music[key];
+      if (!tr) continue;
+      if (this.muted) {
+        tr.el.volume = 0;
+      } else if (key === this.musicTarget) {
+        tr.el.volume = tr.vol;
+        this.ensureMusicPlaying(key);
+      }
+    }
+  }
+
+  updateMusic(dt, targetName, submerged = false) {
+    if (!this.music) return;
+    this.musicTarget = targetName;
+    const safeDt = Math.min(0.25, Math.max(0.0, dt || 0.016));
+    const maxVol = submerged ? 0.22 : 0.40;
+    const fadeRate = 1 - Math.exp(-safeDt * 1.45);
+    for (const key of ['menu', 'island']) {
+      const tr = this.music[key];
+      if (!tr) continue;
+      const goal = !this.muted && key === targetName ? maxVol : 0;
+      tr.vol += (goal - tr.vol) * fadeRate;
+      if (Math.abs(goal - tr.vol) < 0.002) tr.vol = goal;
+      tr.el.volume = this.muted ? 0 : Math.max(0, Math.min(1, tr.vol));
+      if (goal > 0 && tr.el.paused && !tr.playPending) {
+        tr.playPending = true;
+        tr.el.play().catch(() => { /* autoplay bloqueado até primeiro clique/tecla */ }).finally(() => { tr.playPending = false; });
+      } else if (goal === 0 && tr.vol <= 0.002 && !tr.el.paused && !tr.playPending) {
+        tr.el.pause();
+      }
+    }
   }
 
   start() {
@@ -246,11 +320,14 @@ export class WorldAudio {
     this.wind.gain.gain.setTargetAtTime((.012 + gust * .05 + sea * .012) * under, now, .4);
     this.leaves.gain.gain.setTargetAtTime(forest * (.014 + gust * .045) * under, now, .4);
     this.rainLayer.gain.gain.setTargetAtTime(rain * .05 * under, now, .5);
-    // Camadas espaciais da Ilha Velha (atenuação natural por distância + abafamento submerso)
-    const wf = clamp01(env.waterfall), rp = clamp01(env.rapids), mg = clamp01(env.mangrove);
-    this.waterfallLow?.gain.gain.setTargetAtTime(wf * .095 * (env.submerged ? .32 : 1), now, .22);
-    this.waterfallHigh?.gain.gain.setTargetAtTime(wf * .048 * under, now, .22);
-    this.rapidsLayer?.gain.gain.setTargetAtTime(rp * .042 * under, now, .22);
+    // Camadas espaciais da Ilha Velha (atenuação natural por distância + reforço real na chuva/cheia + abafamento submerso)
+    const wf = Math.max(0, Math.min(1.85, Number.isFinite(env.waterfall) ? env.waterfall : 0));
+    const rp = Math.max(0, Math.min(1.85, Number.isFinite(env.rapids) ? env.rapids : 0));
+    const mg = clamp01(env.mangrove);
+    const rainBoost = 1 + rain * 0.45;
+    this.waterfallLow?.gain.gain.setTargetAtTime(wf * .105 * rainBoost * (env.submerged ? .32 : 1), now, .22);
+    this.waterfallHigh?.gain.gain.setTargetAtTime(wf * .054 * rainBoost * under, now, .22);
+    this.rapidsLayer?.gain.gain.setTargetAtTime(rp * .048 * rainBoost * under, now, .22);
     this.mangroveLayer?.gain.gain.setTargetAtTime(mg * .026 * under, now, .3);
     if (mg > .25 && !env.submerged && now >= this.nextSnap) {
       this.burst({ type: 'highpass', from: 2600 + Math.random() * 1400, duration: .035, volume: .012 * mg, q: 1.6, attack: .003 });

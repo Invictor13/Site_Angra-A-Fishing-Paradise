@@ -1,7 +1,7 @@
 import {
   BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide,
   Float32BufferAttribute, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter,
-  Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, RepeatWrapping,
+  Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, RepeatWrapping,
   SRGBColorSpace, TextureLoader, TubeGeometry, Vector3
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,18 +12,12 @@ import barkUrl from '../../modelos/Ambientes/ilha-velha/mata/casca-musgo.jpg';
 import canopyUrl from '../../modelos/Ambientes/ilha-velha/mata/dossel-manaca.png';
 import shrubUrl from '../../modelos/Ambientes/ilha-velha/mata/arbusto-mata.png';
 import palmUrl from '../../modelos/Ambientes/ilha-velha/mata/palmeira-jucara.png';
+import { getSharedTexture } from './shared-textures.js';
 
 const { sin, cos, max, min, PI } = Math;
 
 function loadTex(url, repeat = false) {
-  if (typeof document === 'undefined' || typeof TextureLoader === 'undefined') return null;
-  const tex = new TextureLoader().load(url);
-  tex.colorSpace = SRGBColorSpace;
-  tex.magFilter = LinearFilter;
-  tex.minFilter = LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  if (repeat) tex.wrapS = tex.wrapT = RepeatWrapping;
-  return tex;
+  return getSharedTexture(url, { srgb: true, repeat, anisotropy: 4 });
 }
 
 function prep(geo) {
@@ -125,10 +119,10 @@ export function buildMangrove(forest, maps, tideUniform = null) {
         const tx = cx + dx * lat + (randomAt(i, seed, 704) - 0.5) * 1.4;
         const tz = cz + dz * lat + (randomAt(i, seed, 705) - 0.5) * 1.4;
         const groundY = survey(tx, tz);
-        if (groundY < -2.45 || groundY > 2.45) continue;
+        if (groundY === null || groundY < -2.45 || groundY > 2.45) continue;
 
         const baseY = sea + max(groundY, -0.10);
-        const trunkFoot = sea + min(groundY, -0.25) - 0.65; // Firmly anchored INTO the seabed!
+        const trunkFoot = sea + min(groundY - 1.25, -2.25); // Firmly anchored DEEP into the seabed!
         const heightVar = randomAt(i, seed, 706);
         const treeH = (outer ? 2.8 : 4.3) + heightVar * heightVar * (outer ? 2.9 : 3.2);
         const leanMag = (tIdx === 0 ? 1.25 : 0.6) * (outer ? 1.2 : 0.9);
@@ -184,7 +178,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
             new Vector3(mid1X, max(baseY + startH * 0.88, sea + 0.55), mid1Z),
             new Vector3(mid2X, max(baseY + startH * 0.36, sea + 0.22), mid2Z),
             new Vector3(rxEnd, max(endBed, sea - 3.6), rzEnd),
-          ], 5, rThick, 5);
+          ], 4, rThick, 4);
 
           // Secondary branching aerial prop root curving down smoothly from mid-arch
           if (isPrimary) {
@@ -195,7 +189,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
               new Vector3(mid1X, max(baseY + startH * 0.82, sea + 0.52), mid1Z),
               new Vector3((mid1X + fx) * 0.5, max(sea + 0.30, (baseY + startH * 0.45) * 0.5), (mid1Z + fz) * 0.5),
               new Vector3(fx, max(fBed, sea - 3.4), fz),
-            ], 4, 0.048 + randomAt(i, seed + a, 726) * 0.022, 4);
+            ], 3, 0.048 + randomAt(i, seed + a, 726) * 0.022, 3);
           }
         }
 
@@ -219,15 +213,22 @@ export function buildMangrove(forest, maps, tideUniform = null) {
   // Full coastal mangrove bay: mudflat forest + red mangroves wading FAR OUT into the open shallow sea/estuary!
   const puddleSites = [];
   const crabData = [];
-  for (let u = 36; u <= 136; u += 7) {
-    for (let v = 148; v <= 226; v += 7) {
+  for (let u = 36; u <= 164; u += 7) {
+    for (let v = 136; v <= 226; v += 7) {
       const seed = treeId * 19 + u * 7 + v * 3;
       const ju = (randomAt(u, v, 801) - 0.5) * 4.5, jv = (randomAt(u, v, 802) - 0.5) * 4.5;
       const su = u + ju, sv = v + jv;
       if (su > 70 && su < 118 && sv > 170 && sv < 185 && Math.abs(sv - 178) < 4.5) continue;
+      // Keep Ramp A, north bridgehead and river bridge entry unobstructed!
+      if (su > 150 && su < 169 && sv > 189 && sv < 202) continue;
+      // Keep the rocky river channel open (u >= 114) so mangrove trunks sit on muddy banks, never mid-river!
+      if (su >= 114) {
+        const nearRow = riverRows.reduce((b, r) => Math.abs(r[0] - su) < Math.abs(b[0] - su) ? r : b, riverRows[0]);
+        if (Math.hypot(su - nearRow[0], sv - nearRow[1]) < nearRow[5] * 1.02) continue;
+      }
       const [tx, tz] = toWorld(su, sv);
       const gy = survey(tx, tz);
-      if (gy === null || gy < -3.15 || gy > 2.75) continue;
+      if (gy === null || gy < -3.15 || gy > 3.15) continue;
       if (gy < -1.1) {
         const isletNoise = sin(su * 0.21 + sv * 0.14) * cos(sv * 0.19 - su * 0.11);
         if (isletNoise < -0.18 && randomAt(u, v, 829) < 0.65) continue;
@@ -244,8 +245,8 @@ export function buildMangrove(forest, maps, tideUniform = null) {
       const treeH = (inWater ? 3.2 : 4.5) + randomAt(u, v, 805) * (inWater ? 2.6 : 2.9);
       const leanX = (randomAt(u, v, 806) - 0.5) * 1.15;
       const leanZ = (randomAt(u, v, 807) - 0.5) * 1.15;
-      // ALWAYS sink main trunk solidly into the ocean floor (NEVER cut off floating at sea+0.35!)
-      const rootFloor = inWater ? sea + min(gy - 0.65, -1.2) : baseY - 0.35;
+      // ALWAYS sink main trunk solidly into the ocean/bank floor (NEVER cut off floating on carved edges!)
+      const rootFloor = sea + min(gy - 1.25, -1.6);
       const trunkR = (inWater ? 0.18 : 0.16) + randomAt(u, v, 808) * 0.08;
       pushTube([
         new Vector3(tx, max(rootFloor, sea - 4.2), tz),
@@ -273,7 +274,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
             new Vector3(m1x, max(topY * 0.88 + sea * 0.12, sea + 0.62), m1z),
             new Vector3(m2x, sea + 0.24 + randomAt(u, v + a, 823) * 0.28, m2z),
             new Vector3(rx, max(endY, sea - 4.0), rz),
-          ], 5, rThick, 5);
+          ], 4, rThick, 4);
           if (isPrimary && gy < -0.6) {
             const fx = m2x + (randomAt(u, v + a, 825) - 0.5) * 0.65;
             const fz = m2z + (randomAt(u, v + a, 826) - 0.5) * 0.65;
@@ -282,7 +283,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
               new Vector3(m1x, max(topY * 0.75 + sea * 0.25, sea + 0.52), m1z),
               new Vector3((m1x + fx) * 0.5, sea + 0.22, (m1z + fz) * 0.5),
               new Vector3(fx, max(fBed, sea - 3.8), fz),
-            ], 4, 0.046 + randomAt(u, v + a, 827) * 0.022, 4);
+            ], 3, 0.046 + randomAt(u, v + a, 827) * 0.022, 3);
           }
         }
       } else {
@@ -350,7 +351,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
         vec3 base = diffuseColor.rgb * vec3(0.76, 0.54, 0.40);
         base = mix(base, vec3(0.14, 0.20, 0.10), algae * 0.58);
         base = mix(base, vec3(0.68, 0.65, 0.56), smoothstep(0.32, 0.85, speck * 0.65 + speck2 * 0.45) * barnacleBand * 0.62);
-        diffuseColor.rgb = mix(base, base * vec3(0.38, 0.40, 0.36), wet * 0.76);
+        diffuseColor.rgb = mix(base, base * vec3(0.54, 0.56, 0.50), wet * 0.72);
       `)
         .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
@@ -402,13 +403,11 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     cn.needsUpdate = true;
 
-    const crownMat = new MeshStandardMaterial({
+    const crownMat = new MeshLambertMaterial({
       color: 0xffffff,
       map: canopyTex,
       alphaTest: 0.42,
       side: DoubleSide,
-      roughness: 0.80,
-      metalness: 0.0,
     });
     crownMat.customProgramCacheKey = () => 'mangrove-canopy-sway-3d';
     crownMat.onBeforeCompile = shader => {
@@ -453,12 +452,11 @@ export function buildMangrove(forest, maps, tideUniform = null) {
 
     // Lower mangrove fringe foliage tucked near outer trunks (uses shrubTex)
     const fringeCount = Math.min(canopySites.length, 40);
-    const fringeMat = new MeshStandardMaterial({
+    const fringeMat = new MeshLambertMaterial({
       color: 0xffffff,
       map: shrubTex,
       alphaTest: 0.44,
       side: DoubleSide,
-      roughness: 0.85,
     });
     const fringeGeo = new PlaneGeometry(1.75, 1.45);
     const fringe = new InstancedMesh(fringeGeo, fringeMat, fringeCount);
@@ -481,11 +479,9 @@ export function buildMangrove(forest, maps, tideUniform = null) {
   // 3. Organic weathered mossy-grey pneumatophores (clustered knotted roots, NOT stark black bowling pins!)
   if (pneumatoSites.length) {
     const pGeo = new CylinderGeometry(0.012, 0.044, 1.0, 5);
-    const pMat = new MeshStandardMaterial({
+    const pMat = new MeshLambertMaterial({
       color: 0x6f6554,
       map: barkTex,
-      roughness: 0.48,
-      metalness: 0.0,
     });
     const pneumatos = new InstancedMesh(pGeo, pMat, pneumatoSites.length);
     const obj = new Object3D(), col = new Color();
@@ -552,7 +548,8 @@ export function buildMangrove(forest, maps, tideUniform = null) {
   // 4b. Full 3D Juçara palms (curved slender ringed trunk + radiating arching frond crown!)
   if (transitionPalmSites.length) {
     const trunkCurve = new CatmullRomCurve3([
-      new Vector3(0, -0.3, 0),
+      new Vector3(0, -1.85, 0),
+      new Vector3(0.05, -0.3, 0.01),
       new Vector3(0.28, 2.2, 0.06),
       new Vector3(0.68, 4.9, 0.14),
       new Vector3(0.95, 7.2, 0.18),
@@ -567,7 +564,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
       tp.setXYZ(vi, c.x + (tp.getX(vi) - c.x) * taper, c.y + (tp.getY(vi) - c.y) * taper, c.z + (tp.getZ(vi) - c.z) * taper);
     }
     trunkGeo.computeVertexNormals();
-    const trunkMat = new MeshStandardMaterial({ color: 0x7b6a52, map: barkTex, roughness: 0.88 });
+    const trunkMat = new MeshLambertMaterial({ color: 0x9c8870, map: barkTex });
     const palmTrunks = new InstancedMesh(trunkGeo, trunkMat, transitionPalmSites.length);
 
     // Build arched pinnate frond crown radiating from crown top (0.95, 7.2, 0.18)
@@ -601,7 +598,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     const crownGeo = mergeGeometries(frondParts);
     for (const g of frondParts) g.dispose();
-    const crownMat = new MeshStandardMaterial({ map: palmTex, alphaTest: 0.42, side: DoubleSide, roughness: 0.78 });
+    const crownMat = new MeshLambertMaterial({ map: palmTex, alphaTest: 0.42, side: DoubleSide });
     const palmCrowns = new InstancedMesh(crownGeo, crownMat, transitionPalmSites.length);
 
     const pObj = new Object3D(), pCol = new Color();
@@ -646,7 +643,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     const mergedLogs = mergeGeometries(logParts);
     for (const g of logParts) g.dispose();
-    const logMesh = new Mesh(mergedLogs, new MeshStandardMaterial({ color: 0x5c5244, map: barkTex, roughness: 0.72 }));
+    const logMesh = new Mesh(mergedLogs, new MeshLambertMaterial({ color: 0x7c6e5c, map: barkTex }));
     logMesh.receiveShadow = true;
     logMesh.name = 'Ilha Velha · Troncos Caídos Mangue';
     root.add(logMesh);
@@ -661,7 +658,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     if (propSites.length) {
       const prGeo = new CylinderGeometry(0.012, 0.026, 1.0, 4);
-      const prMat = new MeshStandardMaterial({ color: 0x4b6e24, roughness: 0.55 });
+      const prMat = new MeshLambertMaterial({ color: 0x4b6e24 });
       const props = new InstancedMesh(prGeo, prMat, propSites.length);
       const prObj = new Object3D(), prCol = new Color();
       propSites.forEach(([x, y, z, h], i) => {
@@ -683,7 +680,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     const cy = sea + max(survey(cx, cz), -0.05) + 0.12;
     const canoe = new Group();
     canoe.name = 'Ilha Velha · Canoa Mangue';
-    const cMat = new MeshStandardMaterial({ color: 0x4c3624, map: barkTex, roughness: 0.62 });
+    const cMat = new MeshLambertMaterial({ color: 0x6d5034, map: barkTex });
     const hull = new CylinderGeometry(0.42, 0.30, 3.85, 8, 1, true, 0, PI);
     hull.rotateZ(PI * 0.5);
     hull.rotateX(PI);
@@ -697,7 +694,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
       seat.position.set(bx, 0.12, 0);
       canoe.add(seat);
     }
-    const oar = new Mesh(new CylinderGeometry(0.025, 0.025, 2.25, 5), new MeshStandardMaterial({ color: 0x6d5034, roughness: 0.55 }));
+    const oar = new Mesh(new CylinderGeometry(0.025, 0.025, 2.25, 5), new MeshLambertMaterial({ color: 0x8d6a48 }));
     oar.rotation.z = PI * 0.5 + 0.14;
     oar.rotation.y = 0.22;
     oar.position.set(0.35, 0.22, 0.12);
@@ -717,8 +714,8 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     holeGeo.translate(0,0.025,0);
     const moundParts=[prep(moundGeo)];
     moundGeo.dispose();
-    const burrows=new InstancedMesh(mergeGeometries(moundParts),new MeshStandardMaterial({color:0x3a2e22,roughness:0.92}),crabData.length);
-    const holes=new InstancedMesh(holeGeo,new MeshStandardMaterial({color:0x0f0b08,roughness:1.0}),crabData.length);
+    const burrows=new InstancedMesh(mergeGeometries(moundParts),new MeshLambertMaterial({color:0x3a2e22}),crabData.length);
+    const holes=new InstancedMesh(holeGeo,new MeshLambertMaterial({color:0x0f0b08}),crabData.length);
     for(const g of moundParts)g.dispose();
     const bObj=new Object3D();
     crabData.forEach((c,i)=>{
@@ -753,7 +750,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     const cGeo=mergeGeometries(cParts);
     for(const g of cParts)g.dispose();
-    const cMat=new MeshStandardMaterial({color:0xc94d1e,roughness:0.38,metalness:0.08});
+    const cMat=new MeshLambertMaterial({color:0xc94d1e});
     crabs=new InstancedMesh(cGeo,cMat,crabData.length);
     crabs.frustumCulled=false;
     crabs.name='Ilha Velha · Caranguejos Mangue';
@@ -783,7 +780,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
   nTail.rotateY(PI/2);
   nTail.translate(0,0,-0.17);
   nParts.push(prep(nTail));nTail.dispose();
-  const nurseryFish=new InstancedMesh(mergeGeometries(nParts),new MeshStandardMaterial({roughness:0.22,metalness:0.45,side:DoubleSide}),nurseryData.length);
+  const nurseryFish=new InstancedMesh(mergeGeometries(nParts),new MeshLambertMaterial({side:DoubleSide}),nurseryData.length);
   for(const g of nParts)g.dispose();
   const nCol=new Color();
   for(let f=0;f<nurseryData.length;f++){
@@ -818,7 +815,7 @@ export function buildMangrove(forest, maps, tideUniform = null) {
       hLeg.translate(side*0.055,0.28,-0.02);
       hParts.push(prep(hLeg));hLeg.dispose();
     }
-    const herons=new InstancedMesh(mergeGeometries(hParts),new MeshStandardMaterial({color:0xf4f4ec,roughness:0.75}),heronSites.length);
+    const herons=new InstancedMesh(mergeGeometries(hParts),new MeshLambertMaterial({color:0xf4f4ec}),heronSites.length);
     for(const g of hParts)g.dispose();
     const hObj=new Object3D();
     heronSites.forEach(([x,y,z,yaw],i)=>{
@@ -840,7 +837,8 @@ export function buildMangrove(forest, maps, tideUniform = null) {
   };
   let lastRootSortX = 1e9, lastRootSortZ = 1e9;
   root.tick = (time, _daylight, eye, oceanUniforms = null) => {
-    const near = Math.hypot(eye.x - mouthX, eye.z - mouthZ) < 260;
+    const dMouth = Math.hypot(eye.x - mouthX, eye.z - mouthZ);
+    const near = dMouth < 260;
     root.visible = near;
     if (!near) return;
     // Dynamically fill uMgRoots[36] with the 36 CLOSEST submerged mangrove trees around the player/camera!
@@ -859,46 +857,51 @@ export function buildMangrove(forest, maps, tideUniform = null) {
     }
     barkClock.value = time;
     swayClock.value = time;
-    if (puddles && oceanUniforms?.tide) puddles.position.y = oceanUniforms.tide.value * 0.85;
-    if(crabs){
-      for(let i=0;i<crabData.length;i++){
-        const c=crabData[i];
-        const cycle=sin(time*0.72+c.phase);
-        // Pop out above mud when cycle > -0.15, retreat down into burrow hole when cycle <= -0.15!
-        const out=max(0,min(1,(cycle+0.15)/0.45));
-        const walk=sin(time*1.85+c.phase*2.1)*c.amp*out;
-        const cx=c.x+cos(c.ang)*walk, cz=c.z+sin(c.ang)*walk;
-        crabObj.position.set(cx,c.y-(1-out)*0.11,cz);
-        crabObj.rotation.set(0,c.ang+PI/2,0);
-        crabObj.scale.setScalar(out>0.02?1.0:0.001);
-        crabObj.updateMatrix();
-        crabs.setMatrixAt(i,crabObj.matrix);
+    if (puddles) {
+      puddles.visible = dMouth < 160;
+      if (puddles.visible && oceanUniforms?.tide) puddles.position.y = oceanUniforms.tide.value * 0.85;
+    }
+    const nearLife = dMouth < 105;
+    if (crabs) {
+      crabs.visible = nearLife;
+      if (nearLife) {
+        for(let i=0;i<crabData.length;i++){
+          const c=crabData[i];
+          const cycle=sin(time*0.72+c.phase);
+          const out=max(0,min(1,(cycle+0.15)/0.45));
+          const walk=sin(time*1.85+c.phase*2.1)*c.amp*out;
+          const cx=c.x+cos(c.ang)*walk, cz=c.z+sin(c.ang)*walk;
+          crabObj.position.set(cx,c.y-(1-out)*0.11,cz);
+          crabObj.rotation.set(0,c.ang+PI/2,0);
+          crabObj.scale.setScalar(out>0.02?1.0:0.001);
+          crabObj.updateMatrix();
+          crabs.setMatrixAt(i,crabObj.matrix);
+        }
+        crabs.instanceMatrix.needsUpdate=true;
       }
-      crabs.instanceMatrix.needsUpdate=true;
     }
-    const tideShift=oceanUniforms?.tide?.value??0;
-    for(let i=0;i<nurseryData.length;i++){
-      const d=nurseryData[i];
-      const a=time*d.spd+d.ph;
-      const x=d.cx+cos(a)*d.rad, z=d.cz+sin(a)*d.rad*0.82;
-      const nx=d.cx+cos(a+0.1)*d.rad, nz=d.cz+sin(a+0.1)*d.rad*0.82;
-      nObj.position.set(x,d.y+tideShift*0.75+sin(time*1.6+d.ph)*0.04,z);
-      nObj.rotation.set(0,Math.atan2(nx-x,nz-z)+sin(time*9.0+d.ph)*0.14,0);
-      nObj.scale.setScalar(d.sz);
-      nObj.updateMatrix();
-      nurseryFish.setMatrixAt(i,nObj.matrix);
+    nurseryFish.visible = nearLife;
+    if (nearLife) {
+      const tideShift=oceanUniforms?.tide?.value??0;
+      for(let i=0;i<nurseryData.length;i++){
+        const d=nurseryData[i];
+        const a=time*d.spd+d.ph;
+        const x=d.cx+cos(a)*d.rad, z=d.cz+sin(a)*d.rad*0.82;
+        const nx=d.cx+cos(a+0.1)*d.rad, nz=d.cz+sin(a+0.1)*d.rad*0.82;
+        nObj.position.set(x,d.y+tideShift*0.75+sin(time*1.6+d.ph)*0.04,z);
+        nObj.rotation.set(0,Math.atan2(nx-x,nz-z)+sin(time*9.0+d.ph)*0.14,0);
+        nObj.scale.setScalar(d.sz);
+        nObj.updateMatrix();
+        nurseryFish.setMatrixAt(i,nObj.matrix);
+      }
+      nurseryFish.instanceMatrix.needsUpdate=true;
     }
-    nurseryFish.instanceMatrix.needsUpdate=true;
   };
   root.dispose = () => {
     for (const c of root.children) {
       c.geometry?.dispose();
       c.material?.dispose();
     }
-    barkTex?.dispose();
-    canopyTex?.dispose();
-    shrubTex?.dispose();
-    palmTex?.dispose();
   };
   return root;
 }

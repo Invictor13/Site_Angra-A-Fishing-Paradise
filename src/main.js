@@ -1,6 +1,6 @@
 import { atualizarVentoNatureza } from './world/natureza/carregador.js';
 import { FreeFlight } from './player/free-flight.js';
-import { Vector3 } from 'three';
+import { Color, Vector3 } from 'three';
 import { installClock } from './ui/sea-clock.js';
 import { IlhaVelha } from './world/ilha-velha.js';
 import {riverChart} from './world/ilha-velha-aguas.js';
@@ -24,6 +24,7 @@ import { Input } from './player/input.js';
 import { Dive } from './player/dive.js';
 import { Player } from './player/player.js';
 import { loadProtagonist } from './player/protagonist.js';
+import { attachProtagonistGear } from './player/gear-visuals.js';
 import { loadPlayerBody } from './player/body.js';
 import { createHud } from './ui/hud.js';
 import { TouchControls } from './ui/touch-controls.js';
@@ -93,6 +94,14 @@ async function start() {
 ilhaVelha.rendererRef=renderer;
 const fallMistHud=typeof document!=='undefined'?Object.assign(document.createElement('div'),{style:'position:fixed;inset:0;pointer-events:none;z-index:12;opacity:0;transition:opacity .25s ease;background:radial-gradient(circle at 50% 50%,rgba(235,248,252,0) 42%,rgba(215,240,246,.34) 100%);'}):null;
 if(fallMistHud)document.body.appendChild(fallMistHud);
+const biomeDiveHud=typeof document!=='undefined'?Object.assign(document.createElement('div'),{style:'position:fixed;inset:0;pointer-events:none;z-index:11;opacity:0;transition:opacity .12s linear;'}):null;
+if(biomeDiveHud)document.body.appendChild(biomeDiveHud);
+const lakeFogCol=new Color(0x0b4c3b);
+const riverFogCol=new Color(0x145e4e);
+const stormFreshFogCol=new Color(0x313a1e);
+const mangroveFogCol=new Color(0x1d2611);
+const nightDiveCol=new Color(0x030c0a);
+const tmpDiveCol=new Color();
   const vilaWelcome=typeof document!=='undefined'?document.getElementById('vila-velha-welcome'):null;
   const vilaWelcomeSub=vilaWelcome?.querySelector('.vila-welcome-sub');
   let vilaState='idle'; // 'idle' | 'loading' | 'leaving' | 'done'
@@ -129,7 +138,11 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
   underwater.shadeScene(protagonist.root);
   protagonist.attachFishingArm(playerBody);
   underwater.shadeScene(protagonist.fishingArm);
+  const gearVisuals = attachProtagonistGear(protagonist);
+  journal.gearVisuals = gearVisuals;
   const story=await opening({scene,boat,collision,chapel,player,markers});
+  journal.questProvider = () => story.questSnapshot();
+  journal.onTrackQuest = id => story.trackQuest(id);
   const trip=crossing(boat,player,protagonist,camera,weather);
   let destination=null;
   const locationName=document.querySelector('#hud-journal-btn span');
@@ -155,6 +168,7 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
   let anchorNotice = '';
   let anchorNoticeFor = 0;
   let offeredInteraction = null;
+  let activeClimb = null;
   let habitatNotice = '';
   let habitatUntil = 0;
   let photoHintUntil = 0;
@@ -174,8 +188,8 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
   }
 
   hud.onActions({
-    onMap: () => story.stage>=4 && openModal(() => journal.showChart(camera)),
-    onBackpack: () => story.stage>=4 && openModal(() => journal.showBackpack(camera)),
+    onMap: () => (story.stage>=4 || mode==='flight') && openModal(() => journal.showChart(camera)),
+    onBackpack: () => (story.stage>=4 || mode==='flight') && openModal(() => journal.showBackpack(camera)),
     onJournal: () => mode==='play' ? story.journal() : openModal(() => journal.show(camera)),
     onPause: () => pause(),
     onSlot: slot => {
@@ -265,6 +279,9 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       mealView.updateMatrixWorld();
     },
     records:()=>openModal(()=>journal.show(camera)),
+    backpack:()=>openModal(()=>{journal.bagTab='gear';journal.showBackpack(camera);}),
+    openQuestsHub:()=>openModal(()=>journal.showQuests(camera)),
+    questDone:id=>journal.unlockQuest(id),
     equip(){hud.select(1);fishing.select(true)},
     travel(){
       destination=1;mode='crossing';offeredInteraction=null;
@@ -283,7 +300,7 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
   ]) {
     panel.addEventListener('close', () => {
       document.body.classList.remove('modal-open');
-      if(panel===journal.chartPanel && destination!==null){
+      if((panel===journal.chartPanel || panel===journal.backpackPanel) && destination!==null){
         mode='crossing';
         offeredInteraction=null;
         fishing.session.cancel();
@@ -389,7 +406,18 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
     if(!story.busy)input.capture();
   });
 
-  let nextFrame=0,lastMode,shadowFrame=0;
+  let inIlhaMusic = false;
+  const perfEl = document.createElement('div');
+  perfEl.style.cssText = 'position:fixed;bottom:52px;left:10px;z-index:9999;padding:8px 10px;border-radius:8px;background:rgba(10,16,20,0.82);color:#d7f3e3;font:11px/1.4 monospace;pointer-events:none;white-space:pre;display:none;';
+  document.body.appendChild(perfEl);
+  let perfVisible = false, lastSpikeLog = 0;
+  const perfStats = { fps: 0, frameMs: 0, maxSpikeMs: 0, spikes: 0, calls: 0, triangles: 0, textures: 0, geometries: 0, programs: 0, renderMs: 0, ilhaMs: 0, mirrorMs: 0, mode: 'menu', pos: [0,0,0] };
+  window.__ANGRA_PERF__ = perfStats;
+  window.addEventListener('keydown', e => {
+    if (e.code === 'F3') { e.preventDefault(); perfVisible = !perfVisible; perfEl.style.display = perfVisible ? 'block' : 'none'; }
+  });
+  let perfFrames = 0, perfAcc = 0;
+  let nextFrame=0,lastMode,shadowFrame=0,lastShX=1e9,lastShY=1e9,lastShZ=1e9,lastShHour=-99;
   let backgroundWarmup;
   const preview=divePreview(renderer,scene);
   document.addEventListener('visibilitychange',()=>{
@@ -397,7 +425,8 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
     nextFrame=0;
   });
   renderer.setAnimationLoop(now => {
-    const cpuStart = mode === "tour" ? performance.now() : 0;
+    const _perfStart = performance.now();
+    const cpuStart = mode === "tour" ? _perfStart : 0;
     if(document.hidden)return;
     const interval=1000/(mode==='menu'?(firstPlay?30:12):60);
     if(mode===lastMode && now+.5<nextFrame)return;
@@ -503,7 +532,28 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       elapsed += dt;
       while (elapsed >= fixedStep) {
         if (boat.anchored) boat.pilot(fixedStep, movement, boat.aboard ? player : null);
-        if (fishingLocked || story.waiting) { if (!boat.anchored) boat.snapshotStep();
+        if (activeClimb) {
+          activeClimb.t += fixedStep / activeClimb.duration;
+          const u = Math.min(1, activeClimb.t);
+          const ease = u * u * (3 - 2 * u);
+          const frac = activeClimb.dir > 0 ? ease : (1 - ease);
+          const { bottom, top, curve } = activeClimb.climb;
+          if (curve) {
+            curve.getPointAt(frac, player.feet);
+            player.feet.y = Math.min(top.y + 0.12, Math.max(bottom.y, player.feet.y - 0.95 * frac - 0.25 * (1 - frac)));
+          } else player.feet.lerpVectors(bottom, top, frac);
+          player.feet.y += Math.sin(u * Math.PI * 6) * 0.04;
+          player.eye.set(player.feet.x, player.feet.y + 1.65, player.feet.z);
+          player.velocity.set(0, 0, 0);
+          player.pace = 1.6;
+          player.grounded = u >= 1;
+          player.swimming = false;
+          if (u >= 1) {
+            const end = activeClimb.dir > 0 ? top : bottom;
+            player.place(end, activeClimb.climb.yaw + (activeClimb.dir > 0 ? 0 : Math.PI), true);
+            activeClimb = null;
+          }
+        } else if (fishingLocked || story.waiting) { if (!boat.anchored) boat.snapshotStep();
           player.velocity.set(0, 0, 0);
           player.pace = 0;
           player.sprinting = false;
@@ -535,17 +585,31 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       player.syncCamera(dt);
       camera.updateMatrixWorld();
 
-      let interaction = story.stage < 8 || (fishingLocked && !boat.aboard) ? null : boat.interaction(player, camera);
-      if(!fishingLocked && !boat.aboard)interaction=ilhaVelha.village?.interaction(camera) ?? chapel.interaction(camera) ?? interaction;
-      if(!fishingLocked&&!boat.aboard)interaction=story.interaction(interaction);
+      let interaction = activeClimb || story.stage < 8 || (fishingLocked && !boat.aboard) ? null : boat.interaction(player, camera);
+      if(!activeClimb && !fishingLocked && !boat.aboard)
+        interaction = ilhaVelha.village?.interaction(camera) ?? ilhaVelha.trails?.interaction?.(camera) ?? chapel.interaction(camera) ?? interaction;
+      if(!activeClimb && !fishingLocked && !boat.aboard)interaction=story.interaction(interaction);
       if (commands.interact && interaction && interaction.label === offeredInteraction?.label
-          && interaction.door === offeredInteraction.door && interaction.port === offeredInteraction.port) {
+          && interaction.door === offeredInteraction.door
+          && interaction.villageDoor === offeredInteraction.villageDoor
+          && interaction.climb === offeredInteraction.climb
+          && interaction.port === offeredInteraction.port) {
         if(interaction.trade){
           offeredInteraction=null;
           openModal(()=>journal.showBackpack(camera,true));
           return;
         }
-        if(interaction.act){
+        if(interaction.villageDoor){
+          const isOpen = ilhaVelha.village?.toggleDoor(interaction.villageDoor);
+          habitatNotice = (isOpen ? 'Abriu: ' : 'Fechou: ') + interaction.villageDoor.name;
+          habitatUntil = ocean.time + 2.2;
+        }else if(interaction.climb){
+          activeClimb = { climb: interaction.climb, dir: interaction.climbDir, t: 0, duration: interaction.climb.duration };
+          fishing.session.cancel();
+        }else if(interaction.inspect){
+          habitatNotice = interaction.title + ' — ' + interaction.text;
+          habitatUntil = ocean.time + 6.5;
+        }else if(interaction.act){
           interaction.act();
           if(mode==='crossing')return;
         }else if(interaction.door){
@@ -664,12 +728,15 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
     }
     if(mode==='play'){
       const region=camera.position.x>635?'Ilha Velha':'Bonfim';
-      if(locationName.textContent!==region)locationName.textContent=region;
+      if(locationName.textContent!==region){
+        locationName.textContent=region;
+        document.title=`Angra-A Fishing Paradise — ${region}`;
+      }
     }
 
     const showProtagonist = mode === 'play' && !photograph && !mealView;
     const externalView = showProtagonist && protagonist.thirdPerson;
-    if (mode !== 'crossing') protagonist.update(dt, player, showProtagonist, ocean.time, playerBody);
+    if (mode !== 'crossing') protagonist.update(dt, player, showProtagonist, ocean.time, playerBody, false, activeClimb);
     const activeCamera = mealView ?? (externalView ? protagonist.cameraFor(dt) : mode === 'tour'
       ? autoTour.frame(now, dt)
       : (mode === 'flight' || (mode === 'menu' && pausedFromFlight))
@@ -699,8 +766,10 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
     }
     // Let the crisp banner paint and start its wind animation for ~220ms before heavy preload starts!
     const forcePreload = destination === 1 || (vilaState === 'loading' && (now - vilaShownAt) > 220);
+    const _tIlha0 = performance.now();
     ilhaVelha.update(ilhaTarget,
       ocean.uniforms.immersed.value,ocean.time,ocean.uniforms.daylight.value,weather.hour,forcePreload);
+    const _ilhaMs = performance.now() - _tIlha0;
     if (vilaState === 'loading' && (ilhaVelha.allLoaded || (now - vilaShownAt) > 9000) && (now - vilaShownAt) > 1550) {
       vilaState = 'leaving';
       vilaLeaveAt = now;
@@ -718,7 +787,54 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       const fm=(mode==='play'||mode==='flight') && ilhaVelha.river?.inFallMist ? ilhaVelha.river.inFallMist(activeCamera.position) : 0;
       fallMistHud.style.opacity=(fm*0.85).toFixed(3);
     }
-    story.update(dt,mode==='play'&&!photograph,activeCamera,ilhaVelha.village);
+    // === FASE 1: Biome-specific underwater color, fog & visibility (Lago da Mata, Rio & Mangue!) ===
+    const oceanImm = ocean.uniforms.immersed.value;
+    const camPos = activeCamera.position;
+    const camRiver = ilhaVelha.waterAt ? ilhaVelha.waterAt(camPos.x, camPos.z) : null;
+    const riverDepth = camRiver ? camRiver.level - camPos.y : -99;
+    const freshImm = camRiver && riverDepth > -0.05 ? Math.min(1, Math.max(0, (riverDepth + 0.05) / 0.14)) : 0;
+    const effectiveImm = Math.max(oceanImm, freshImm);
+    const dl = ocean.uniforms.daylight.value;
+    const rn = ocean.uniforms.rain.value;
+    // Detect mangrove estuary zone in Ilha Velha survey coordinates (matches ocean-surface.js!)
+    let mgBlend = 0;
+    if (oceanImm > 0.005 && ilhaVelha.forest?.origin && ilhaVelha.forest?.forward) {
+      const O = ilhaVelha.forest.origin, F = ilhaVelha.forest.forward;
+      const dx = camPos.x - O.x, dz = camPos.z - O.z;
+      const sU = 429 - F.z * dx + F.x * dz;
+      const sV = 46 + F.x * dx + F.z * dz;
+      const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      mgBlend = ss(48, 66, sU) * (1 - ss(136, 158, sU)) * ss(162, 178, sV) * (1 - ss(220, 238, sV));
+    }
+    if (freshImm > 0.001) {
+      const isCalmLake = camRiver && camRiver.speed < 0.35 && camRiver.fall < 0.15;
+      const fSurge = camRiver?.surge ?? rn;
+      tmpDiveCol.copy(isCalmLake ? lakeFogCol : riverFogCol)
+        .lerp(stormFreshFogCol, fSurge * 0.72)
+        .lerp(nightDiveCol, (1 - dl) * 0.80);
+      scene.fog.color.lerp(tmpDiveCol, freshImm);
+      const targetDen = (isCalmLake ? 0.095 : 0.125) + fSurge * 0.115 + Math.min(0.05, Math.max(0, riverDepth) * 0.015);
+      scene.fog.density = scene.fog.density + (targetDen - scene.fog.density) * freshImm;
+      if (biomeDiveHud) {
+        const r = Math.round(tmpDiveCol.r * 255), g = Math.round(tmpDiveCol.g * 255), b = Math.round(tmpDiveCol.b * 255);
+        biomeDiveHud.style.background = `radial-gradient(circle at 50% 45%, rgba(${r},${g},${b},${(0.32 * freshImm).toFixed(3)}) 0%, rgba(${Math.round(r * 0.55)},${Math.round(g * 0.65)},${Math.round(b * 0.62)},${(0.58 * freshImm).toFixed(3)}) 100%)`;
+        biomeDiveHud.style.opacity = freshImm.toFixed(3);
+      }
+    } else if (mgBlend > 0.01 && oceanImm > 0.005) {
+      const mFactor = oceanImm * mgBlend;
+      tmpDiveCol.copy(mangroveFogCol).lerp(nightDiveCol, (1 - dl) * 0.82);
+      scene.fog.color.lerp(tmpDiveCol, mFactor * 0.92);
+      const mgDen = 0.21 + rn * 0.07;
+      scene.fog.density = scene.fog.density + (mgDen - scene.fog.density) * mFactor;
+      if (biomeDiveHud) {
+        const r = Math.round(tmpDiveCol.r * 255), g = Math.round(tmpDiveCol.g * 255), b = Math.round(tmpDiveCol.b * 255);
+        biomeDiveHud.style.background = `radial-gradient(circle at 50% 45%, rgba(${r},${g},${b},${(0.46 * mFactor).toFixed(3)}) 0%, rgba(${Math.round(r * 0.5)},${Math.round(g * 0.5)},${Math.round(b * 0.4)},${(0.72 * mFactor).toFixed(3)}) 100%)`;
+        biomeDiveHud.style.opacity = mFactor.toFixed(3);
+      }
+    } else if (biomeDiveHud) {
+      biomeDiveHud.style.opacity = '0';
+    }
+    story.update(dt,mode==='play'&&!photograph,activeCamera,ilhaVelha.village,ocean.uniforms.daylight.value);
     shoreline.update(ocean,activeCamera.position);
     beachFauna.update(activeCamera,ocean.time);
     colonies?.selectNear(activeCamera.position,activeCamera);
@@ -730,11 +846,20 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       ? autoTour.lamp
       : mode === 'menu' && firstPlay && !pausedFromFlight
         ? showcase.lamp
-        : mode === 'flight' && activeCamera.position.y < ocean.seaLevel - 2.5
+        : mode === 'flight' && (activeCamera.position.y < ocean.seaLevel - 2.5 || freshImm > 0.5)
           ? 0.72
-          : mode === 'play' && dive.submerged && dive.lamp ? dive.strength : 0;
+          : mode === 'play' && (dive.submerged || freshImm > 0.5) && dive.lamp ? dive.strength : 0;
     underwater.update(activeCamera);
     const immersed=ocean.uniforms.immersed.value>.34;
+    if (mode === 'menu' || mode === 'tour') {
+      audio.updateMusic(dt, 'menu', false);
+    } else if (mode === 'play' || mode === 'flight' || mode === 'crossing') {
+      if (destination === 1 || vilaState === 'loading' || ilhaDist < 960) inIlhaMusic = true;
+      else if (ilhaDist > 1120) inIlhaMusic = false;
+      audio.updateMusic(dt, inIlhaMusic ? 'island' : null, effectiveImm > 0.35);
+    } else {
+      audio.updateMusic(dt, null, false);
+    }
     const surfaceVisibility=!immersed && visibleWater(activeCamera,ocean.seaLevel,coast.coastFloor.value)
       ? surfaceOceanVisibility(activeCamera.position,ocean.seaLevel,bedHeight,ilhaVelha.survey) : 0;
     const offshore = seabed.update(activeCamera, immersed, ocean.time, canvas.height,surfaceVisibility);
@@ -746,9 +871,14 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
 
     const swimming = mode === 'play' && player.swimming && !boat.aboard;
     if(mode!=='menu')adjustResolution(dt,photograph);
-    particles.update(activeCamera, swimming, dive.exhale, canvas.height);
+    // Pre-warm seabed templates & shader programs smoothly while close to water before first dive!
+    if (!seabed.templates && !seabed.loading && mode === 'flight' && activeCamera.position.y < ocean.seaLevel + 24 && ilhaDist > 1250) {
+      seabed.prepare().catch(() => {});
+    }
+    const highDry = activeCamera.position.y > ocean.seaLevel + 16 && effectiveImm < 0.05;
+    if (!highDry) particles.update(activeCamera, swimming, dive.exhale, canvas.height);
     const visited = habitats.update(activeCamera, ocean.time, ocean.uniforms.rain.value, ocean.uniforms.daylight.value) ?? offshore;
-    garden.update(activeCamera, ocean.time, swimming, canvas.height);
+    if (!highDry) garden.update(activeCamera, ocean.time, swimming, canvas.height);
     if (mode === 'play' && visited && journal.discover(visited)) {
       habitatNotice = `${visited.name} · Registrado no caderno`;
       habitatUntil = ocean.time + 3;
@@ -760,16 +890,21 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       strike.heard=true;
       if(mode==='play')audio.thunder();
     }
-    lens.update(swimming, ocean.uniforms.immersed.value);
-    chapel.illuminate(weather.uniforms.daylight.value);
+    lens.update(swimming, effectiveImm);
+    chapel.illuminate(weather.uniforms.daylight.value, activeCamera.position);
     if (mode === 'tour') autoTour.beginRender();
+    const _tMir0 = performance.now();
     mirror.update(renderer,activeCamera,now);
+    const _mirrorMs = performance.now() - _tMir0;
     if(ocean.uniforms.immersed.value>.34)preview.queue.length=0;
-    else if(mode==='menu' || (dt>0 && dt<=.021))preview.draw(activeCamera);
-    if (mode === 'play' && ocean.uniforms.immersed.value < 0.98) {
-      const shadowPeriod = renderer.userData.light ? 4 : renderer.userData.limited ? 3 : 2;
+    else if(mode==='menu' || (mode!=='flight' && dt>0 && dt<=.021))preview.draw(activeCamera);
+    if ((mode === 'play' || mode === 'flight') && ocean.uniforms.immersed.value < 0.98) {
+      const shadowPeriod = renderer.userData.light ? 5 : renderer.userData.limited ? 4 : mode === 'flight' ? 4 : 3;
       shadowFrame = (shadowFrame + 1) % shadowPeriod;
-      if (shadowFrame === 0) {
+      const movedShadow = Math.hypot(activeCamera.position.x - lastShX, activeCamera.position.y - lastShY, activeCamera.position.z - lastShZ) > 0.45
+        || Math.abs(weather.hour - lastShHour) > 0.012;
+      if (shadowFrame === 0 && movedShadow) {
+        lastShX = activeCamera.position.x; lastShY = activeCamera.position.y; lastShZ = activeCamera.position.z; lastShHour = weather.hour;
         const texel = 54 / lighting.sun.shadow.mapSize.width;
         const sx = Math.round(activeCamera.position.x / texel) * texel;
         const sz = Math.round(activeCamera.position.z / texel) * texel;
@@ -782,6 +917,7 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
         renderer.shadowMap.needsUpdate = true;
       }
     } else if (lighting.sun.target.position.x !== 3 || lighting.sun.target.position.z !== 0) {
+      lastShX = 1e9;
       lighting.sun.target.position.set(3, 0, 0);
       lighting.sun.position.copy(lighting.sun.target.position)
         .addScaledVector(weather.direction, weather.direction.y < -0.09 ? -46 : 46);
@@ -789,17 +925,47 @@ if(fallMistHud)document.body.appendChild(fallMistHud);
       lighting.sun.updateMatrixWorld();
       renderer.shadowMap.needsUpdate = true;
     }
-    // At offshore banks even a shallow dive is beyond island visibility.
-    // Keep the island in shadow refreshes and restore it for other cameras.
+    // At offshore banks or inside Ilha Velha, skip rendering Bonfim!
     const islandVisible=bonfim.model.visible;
     const eye=activeCamera.position;
     const radius2=eye.x*eye.x+eye.z*eye.z;
     const remoteDive=(eye.y<ocean.seaLevel-7 && radius2>77*77) ||
       (radius2>160*160 && eye.y<ocean.seaLevel-1 && ocean.uniforms.immersed.value>.99);
-    if((activeCamera.userData.fauna || remoteDive) && !renderer.shadowMap.needsUpdate)bonfim.model.visible=false;
+    const farFromBonfim = radius2 > 760*760;
+    if((activeCamera.userData.fauna || remoteDive || farFromBonfim) && !renderer.shadowMap.needsUpdate)bonfim.model.visible=false;
     if(bonfim.model.visible && !renderer.shadowMap.needsUpdate && ocean.uniforms.immersed.value>.99)
       coastView.cull(activeCamera);
+    const _tRen0 = performance.now();
     renderer.render(scene, activeCamera);
+    const _renderMs = performance.now() - _tRen0;
+    const _frameMs = performance.now() - _perfStart;
+    perfFrames++; perfAcc += Math.max(0.001, dt);
+    perfStats.frameMs = +_frameMs.toFixed(1);
+    perfStats.renderMs = +_renderMs.toFixed(1);
+    perfStats.ilhaMs = +_ilhaMs.toFixed(1);
+    perfStats.mirrorMs = +_mirrorMs.toFixed(1);
+    perfStats.calls = renderer.info.render.calls;
+    perfStats.triangles = renderer.info.render.triangles;
+    perfStats.textures = renderer.info.memory.textures;
+    perfStats.geometries = renderer.info.memory.geometries;
+    perfStats.programs = renderer.info.programs?.length ?? 0;
+    perfStats.mode = mode;
+    perfStats.pos = [Math.round(activeCamera.position.x), Math.round(activeCamera.position.y), Math.round(activeCamera.position.z)];
+    if (_frameMs > 45) {
+      perfStats.spikes++;
+      if (_frameMs > perfStats.maxSpikeMs) perfStats.maxSpikeMs = +_frameMs.toFixed(1);
+      if (now - lastSpikeLog > 1000) {
+        lastSpikeLog = now;
+        console.warn(`[ANGRA SPIKE] ${_frameMs.toFixed(1)}ms | ilha:${_ilhaMs.toFixed(1)} mirror:${_mirrorMs.toFixed(1)} render:${_renderMs.toFixed(1)} calls:${perfStats.calls} tris:${perfStats.triangles} tex:${perfStats.textures} prog:${perfStats.programs} mode:${mode}`);
+      }
+    }
+    if (perfAcc >= 0.5) {
+      perfStats.fps = Math.round(perfFrames / perfAcc);
+      perfFrames = 0; perfAcc = 0;
+      if (perfVisible) {
+        perfEl.textContent = `FPS ${perfStats.fps} | frame ${perfStats.frameMs}ms (max ${perfStats.maxSpikeMs}ms, ${perfStats.spikes} spikes)\nilha ${perfStats.ilhaMs}ms | mirror ${perfStats.mirrorMs}ms | render ${perfStats.renderMs}ms\ncalls ${perfStats.calls} | tris ${(perfStats.triangles/1000).toFixed(0)}k | tex ${perfStats.textures} | prog ${perfStats.programs}\n${mode} @ [${perfStats.pos.join(', ')}]`;
+      }
+    }
     finishFrame?.();
     coastView.restore();
     bonfim.model.visible=islandVisible;

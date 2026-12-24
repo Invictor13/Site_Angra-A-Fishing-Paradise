@@ -434,13 +434,14 @@ class Protagonist {
     this.state = 'crossing';
   }
 
-  update(dt, player, active, now, source, paused = false) {
+  update(dt, player, active, now, source, paused = false, activeClimb = null) {
     const swimming = player.swimming && !player.aboard;
     this.visibility(active, this.thirdPerson, swimming, source?.tool === 'rod' && source.root.visible);
     if (!active) { this.state = ''; return; }
     const tool = source?.tool || '';
-    const pose = player.aboard ? 'boat' : swimming ? 'swim' : !player.grounded ? 'air'
-      : player.crouched ? 'crouch' : this.posture;
+    const climbing = activeClimb ? (activeClimb.climb.kind === 'rope' ? 'climb_rope' : 'climb_ladder') : '';
+    const pose = climbing || (player.aboard ? 'boat' : swimming ? 'swim' : !player.grounded ? 'air'
+      : player.crouched ? 'crouch' : this.posture);
     const changed = this.state !== pose;
     if (changed || this.lastTool !== tool) {
       this.blendTime = this.state ? .15 : 0;
@@ -509,6 +510,7 @@ class Protagonist {
     this.lieBlend = damp(this.lieBlend, Number(pose === 'lie'), 10, dt);
     this.root.position.copy(player.feet);
     this.root.rotation.set(0, this.heading + Math.PI, 0, 'YXZ');
+    this.gearVisuals?.setFirstPerson(!this.thirdPerson);
     if (swimming) {
       const effort = smoothstep(pace + .42 * Math.abs(player.verticalVelocity), .12, 1.55);
       this.swimEffort = damp(this.swimEffort, effort, 4, dt);
@@ -530,12 +532,16 @@ class Protagonist {
       this.root.rotation.x = -Math.PI / 2 * this.lieBlend;
       this.root.position.addScaledVector(facing, 1.53 * Math.sin(Math.PI / 2 * this.lieBlend));
     }
+    if (activeClimb) {
+      this.heading = activeClimb.climb.yaw;
+      this.root.rotation.set(0, this.heading + Math.PI, 0, 'YXZ');
+    }
     this.direction(chestFront, 0, 0, 1);
     this.direction(bodyUp, 0, 1, 0);
-    const lean = (pose === 'crouch' ? .25 : run ? .14 : 0) + .009 * breath;
-    this.headTurn = damp(this.headTurn, .38 * clamp(shortest(viewYaw - this.heading), -.85, .85), 9, dt);
+    const lean = activeClimb ? 0.18 : ((pose === 'crouch' ? .25 : run ? .14 : 0) + .009 * breath);
+    this.headTurn = damp(this.headTurn, activeClimb ? 0 : .38 * clamp(shortest(viewYaw - this.heading), -.85, .85), 9, dt);
     this.upperBodyLean(lean, groundGait ? .023 * wave * smoothstep(this.speed,0,2) : 0,
-      swimming ? -.43 * this.swimEffort : -lean * .65,
+      activeClimb ? -0.45 : (swimming ? -.43 * this.swimEffort : -lean * .65),
       this.headTurn);
     if (!paused) this.motionTime += dt;
     const resting = pose === 'stand' ? 1 - smoothstep(this.speed,.04,.65) : 0;
@@ -554,7 +560,28 @@ class Protagonist {
       this.joint('Torax').rotateY(.072 * Math.sin(this.gait * tau) * smoothstep(this.speed,.15,2));
     }
     for (const limb of this.limbs) {
-      if (swimming) this.swimLimb(limb, tool, source);
+      if (activeClimb) {
+        const s = limb.sign;
+        const isRope = climbing === 'climb_rope';
+        const cycle = (activeClimb.t * Math.max(4, Math.round(activeClimb.duration * 2.2)) * (activeClimb.dir > 0 ? 1 : -1)) * tau;
+        const ph = cycle + (s > 0 ? Math.PI : 0);
+        const reach = Math.sin(ph);
+        const lift = Math.max(0, Math.cos(ph));
+        // Alternating hand-over-hand gripping rungs or braided rope!
+        this.direction(arm, s * (isRope ? 0.08 : 0.28), 0.35 + reach * 0.55, isRope ? 0.58 : 0.48);
+        this.direction(forearm, s * (isRope ? -0.06 : 0.06), 0.72 + reach * 0.22, isRope ? 0.28 : 0.36);
+        this.direction(hand, 0, 0.55, 0.65);
+        this.direction(back, s * 0.15, 0.15, -0.95);
+        limb.armDirections(arm, forearm, hand, back);
+        limb.curl('hold');
+        // Alternating stepping knees pushing up the rock/rungs!
+        const hip = 0.22 + lift * 0.72;
+        const knee = 0.35 + lift * 0.95;
+        this.direction(thigh, s * (isRope ? 0.14 : 0.18), -Math.cos(hip), Math.sin(hip));
+        this.direction(shin, s * 0.04, -Math.cos(hip - knee), Math.sin(hip - knee));
+        this.direction(toes, 0, -0.25, 0.95);
+        limb.legDirections(thigh, shin, toes, chestFront, bodyUp);
+      } else if (swimming) this.swimLimb(limb, tool, source);
       else {
         if (pose === 'boat' || pose === 'sit') this.seated(limb, 1);
         else {
@@ -603,7 +630,8 @@ class Protagonist {
     }
     this.distance = Math.min(far, damp(this.distance ?? far, far, 12, dt));
     view.position.copy(this.ray.origin).addScaledVector(this.ray.direction, this.distance);
-    this.root.visible = this.distance > .55;
+    this.root.visible = this.distance > .85;
+    this.gearVisuals?.setFirstPerson(!this.thirdPerson || this.distance <= .85);
     view.updateMatrixWorld(true);
     return view;
   }

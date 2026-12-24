@@ -11,15 +11,11 @@ import shrubTexUrl from '../../modelos/Ambientes/ilha-velha/mata/arbusto-mata.pn
 import bambooTexUrl from '../../modelos/Ambientes/ilha-velha/mata/taquara-bambu.png';
 import peperomiaTexUrl from '../../modelos/Ambientes/ilha-velha/mata/peperomia-listrada.png';
 import palmTexUrl from '../../modelos/Ambientes/ilha-velha/mata/palmeira-jucara.png';
+import barkUrl from '../../modelos/Ambientes/ilha-velha/mata/casca-musgo.jpg';
+import {getSharedTexture} from './shared-textures.js';
 
 function loadBotanicalTex(url){
-  if(typeof document==='undefined' || typeof TextureLoader==='undefined')return null;
-  const tex=new TextureLoader().load(url);
-  tex.colorSpace=SRGBColorSpace;
-  tex.magFilter=LinearFilter;
-  tex.minFilter=LinearMipmapLinearFilter;
-  tex.generateMipmaps=true;
-  return tex;
+  return getSharedTexture(url,{srgb:true,repeat:false,anisotropy:4});
 }
 
 function buildCrossedCardCluster(count,w,h,tilt=0.14,hang=false){
@@ -181,11 +177,9 @@ function mossCushions(sites,soilMaps){
     p.setXYZ(i,x*(1+tuft*0.5),py,z*(1+tuft*0.5));
   }
   geo.computeVertexNormals();
-  const mat=new MeshStandardMaterial({
+  const mat=new MeshLambertMaterial({
     color:0x6f9638,
     map:soilMaps?.moss??null,
-    roughness:0.94,
-    metalness:0.0,
   });
   mat.customProgramCacheKey=()=>'boulder-moss-cap-3d';
   mat.onBeforeCompile=shader=>{
@@ -249,7 +243,7 @@ function riverbedPebbles(sites,maps){
   }
   geo.computeVertexNormals();
   const clock={value:0};
-  const mat=new MeshStandardMaterial({roughness:.22,metalness:.04});
+  const mat=new MeshLambertMaterial({});
   mat.userData.clock=clock;
   mat.customProgramCacheKey=()=>'river-pebbles-caustic-v2';
   mat.onBeforeCompile=shader=>{
@@ -423,22 +417,25 @@ function riverPalms(sites,barkTex=null){
   const grp=new Group();
   grp.name='Ilha Velha · Palmeiras Cachoeira';
   const trunkCurve=new CatmullRomCurve3([
-    new Vector3(0,-0.35,0),
+    new Vector3(0,-2.15,0),
+    new Vector3(0.05,-0.35,0.01),
     new Vector3(0.32,2.4,0.08),
     new Vector3(0.75,5.3,0.16),
     new Vector3(1.05,7.8,0.22),
   ]);
-  const trunkGeo=new TubeGeometry(trunkCurve,10,0.145,6,false);
+  const trunkGeo=new TubeGeometry(trunkCurve,12,0.145,6,false);
   const tp=trunkGeo.attributes.position;
   for(let vi=0;vi<tp.count;vi++){
     const y=tp.getY(vi);
-    const t=Math.max(0,Math.min(1,y/7.8));
+    const t=Math.max(0,Math.min(1,(y+2.15)/9.95));
     const c=trunkCurve.getPointAt(t);
-    const taper=1.42-0.70*t+Math.sin(t*28.0)*0.036;
+    const flare=y<0.2?Math.max(0,0.2-y)*0.22:0;
+    const taper=1.42-0.70*t+flare+Math.sin(t*32.0)*0.036;
     tp.setXYZ(vi,c.x+(tp.getX(vi)-c.x)*taper,c.y+(tp.getY(vi)-c.y)*taper,c.z+(tp.getZ(vi)-c.z)*taper);
   }
   trunkGeo.computeVertexNormals();
-  const trunkMat=new MeshStandardMaterial({color:0x78654e,...(barkTex?{map:barkTex}:{}),roughness:0.88});
+  const resolvedBark=barkTex??getSharedTexture(barkUrl,{srgb:true,repeat:true,anisotropy:4});
+  const trunkMat=new MeshLambertMaterial({color:0xb8a48c,...(resolvedBark?{map:resolvedBark}:{})});
   const trunks=new InstancedMesh(trunkGeo,trunkMat,sites.length);
 
   const frondParts=[];
@@ -472,7 +469,7 @@ function riverPalms(sites,barkTex=null){
   const crownGeo=mergeGeometries(frondParts);
   for(const g of frondParts)g.dispose();
   const tex=loadBotanicalTex(palmTexUrl);
-  const crowns=new InstancedMesh(crownGeo,new MeshStandardMaterial({map:tex,alphaTest:0.42,side:DoubleSide,roughness:0.78}),sites.length);
+  const crowns=new InstancedMesh(crownGeo,new MeshLambertMaterial({map:tex,alphaTest:0.42,side:DoubleSide}),sites.length);
   const obj=new Object3D(),col=new Color();
   sites.forEach(([x,y,z,s],i)=>{
     obj.position.set(x,y-.45,z);
@@ -547,9 +544,12 @@ function waterfallStructures(forest,maps,riverRoot,soilMaps=null){
     pt.set(u,0,-v).applyMatrix4(toWorld);
     return survey(pt.x,pt.z);
   };
-  // Cohesive damp aged-timber palette (eliminates harsh zebra stripes on bridge & boardwalk, ref 04-cachoeiras.png!)
-  const woodMain=0x5d432e,woodWet=0x493424,woodLight=0x694c34,woodDark=0x3a291c,mossBark=0x43462d,white=0xffffff;
-  const roofA=0x523f2d,roofMoss=0x464d2c,roofTrim=0x3f2d1e,altarStone=0x757268,goldGlow=0xffcf78;
+  // Warm damp weathered cedar palette (brightened to compensate for dark madeiraLimo/sapeMusgo maps — zero black-out planks!)
+  const woodMain=0xf2dfc8,woodWet=0xcbb8a2,woodLight=0xfff0dc,woodDark=0x9e8870,mossBark=0xbac490,white=0xffffff;
+  const roofA=0xd6c0a4,roofMoss=0xaebb88,roofTrim=0x9a846c,altarStone=0x8a867c,goldGlow=0xffcf78;
+  const hMax=(u,v,pad=1.15)=>Math.max(
+    hAt(u,v),hAt(u+pad,v),hAt(u-pad,v),hAt(u,v+pad),hAt(u,v-pad)
+  );
 
   // Helper to build a damp rustic plank deck with thick round log posts, optional X-braced pilings, & two-tier pole railings.
   function walkway(nodes,width,stepLen=.50,braceTall=false,skipEndRailSide=0){
@@ -618,40 +618,67 @@ function waterfallStructures(forest,maps,riverRoot,soilMaps=null){
   }
 
   // 1. Ponte Rústica sobre o Rio (165, 198.5 -> 165, 215.5) with sturdy X-braced pilings over the gorge
-  walkway([[165,198.5,6.68],[165,203,7.12],[165,207,7.32],[165,211,7.15],[165,215.5,6.88]],2.18,.44,true);
+  const northLandY=Math.max(6.82,hMax(165,198.5,1.25)+0.32);
+  walkway([[165,198.5,northLandY],[165,203,7.18],[165,207,7.32],[165,211,7.15],[165,215.5,6.88]],2.18,.44,true);
 
-  // 1b. Clear, dry wooden bridgehead access structures (zero wading in water or climbing vertical cliff walls!)
+  // 1b. Clear, elevated, zero-clipping wooden bridgehead & trail access ramps!
   {
-    const landU=165, landV=198.5, landY=6.68;
-    // Welcoming north bridgehead platform joining both trails smoothly to the bridge
-    addBox('wood',landU,landY-.07,landV-.45,2.75,.14,2.45,woodMain);
-    addBox('solid',landU,landY-.07,landV-.45,2.75,.14,2.45,white);
-    for(const pu of [landU-1.22,landU+1.22])for(const pv of [landV-1.52,landV+.62]){
+    const landU=165, landV=198.5, landY=northLandY;
+    // Welcoming north bridgehead platform joining Ramp A (west), Ramp B (east/oeste trail) and the bridge smoothly
+    addBox('wood',landU,landY-.07,landV-.45,2.95,.14,2.55,woodMain);
+    addBox('solid',landU,landY-.07,landV-.45,2.95,.14,2.55,white);
+    for(const pu of [landU-1.32,landU+1.32])for(const pv of [landV-1.56,landV+.68]){
       const gf=Math.min(landY-.85,hAt(pu,pv)-.75);
       addLog('bark',pu,gf,pv,pu,landY-.02,pv,.108,woodWet);
     }
-    // Rustic wooden entrance arch + warm hanging lantern marking the bridge entry from beach & trail!
-    addLog('bark',landU-1.20,landY,landV-.15,landU-1.20,landY+2.68,landV-.15,.105,woodDark);
-    addLog('bark',landU+1.20,landY,landV-.15,landU+1.20,landY+2.68,landV-.15,.105,woodDark);
-    addLog('bark',landU-1.55,landY+2.62,landV-.15,landU+1.55,landY+2.62,landV-.15,.098,mossBark);
-    addBox('roof',landU,landY+2.86,landV-.15,3.25,.12,.92,roofMoss);
-    addLog('bark',landU,landY+2.60,landV-.15,landU,landY+2.36,landV-.15,.02,woodDark);
-    addBox('glow',landU,landY+2.22,landV-.15,.18,.24,.18,goldGlow);
-    addBox('bark',landU,landY+2.35,landV-.15,.22,.05,.22,woodDark);
-    addBox('bark',landU,landY+2.08,landV-.15,.20,.04,.20,woodDark);
+    // Rustic wooden entrance arch positioned cleanly over the SOUTH edge of the landing (facing the bridge!)
+    // so NEITHER Ramp A nor Ramp B ever collides with the arch posts!
+    const archV=landV+0.78;
+    addLog('bark',landU-1.22,landY,archV,landU-1.22,landY+2.68,archV,.105,woodDark);
+    addLog('bark',landU+1.22,landY,archV,landU+1.22,landY+2.68,archV,.105,woodDark);
+    addLog('bark',landU-1.58,landY+2.62,archV,landU+1.58,landY+2.62,archV,.098,mossBark);
+    addBox('roof',landU,landY+2.74,archV,3.28,.12,.92,roofMoss);
+    addLog('bark',landU,landY+2.58,archV,landU,landY+2.36,archV,.02,woodDark);
+    addBox('glow',landU,landY+2.22,archV,.18,.24,.18,goldGlow);
+    addBox('bark',landU,landY+2.35,archV,.22,.05,.22,woodDark);
+    addBox('bark',landU,landY+2.08,archV,.20,.04,.20,woodDark);
 
-    // Ramp A: smooth elevated wooden stairway/ramp from dry beach-side path (u=155.5, v=194.2) up to north bridgehead!
-    const lowStartY=Math.max(hAt(155.5,194.2)+0.18,4.95);
-    const lowMidY=Math.max(hAt(160.2,196.4)+0.42,(lowStartY+landY)*0.5);
-    walkway([[155.5,194.2,lowStartY],[160.2,196.4,lowMidY],[164.0,198.2,landY]],2.15,.44,true);
-    // Flat earthen-contact entry step deck so player walks effortlessly onto the first plank
-    addBox('wood',155.0,lowStartY-.08,194.0,2.35,.16,1.85,woodWet);
-    addBox('solid',155.0,lowStartY-.08,194.0,2.35,.16,1.85,white);
+    // Ramp A: smooth elevated wooden walkway from the mangrove edge (u=154.0, v=193.2) cleanly into the west side of the landing!
+    const lowStartY=Math.max(hMax(154.0,193.2,1.0)+0.20,4.85);
+    const lowMidY=Math.max(hMax(159.0,195.8,1.15)+0.34,(lowStartY+landY)*0.52);
+    walkway([[154.0,193.2,lowStartY],[159.0,195.8,lowMidY],[163.55,198.1,landY]],2.15,.44,true);
+    // Flat entry step deck resting squarely on the dry mangrove edge
+    addBox('wood',153.3,lowStartY-.08,192.9,2.35,.16,1.95,woodWet);
+    addBox('solid',153.3,lowStartY-.08,192.9,2.35,.16,1.95,white);
 
-    // Ramp B: wooden boardwalk connecting the north bridgehead along the upper west trail (oeste)
-    const eastEndY=Math.max(hAt(179.0,195.8)+0.18,6.75);
-    const eastMidY=Math.max(hAt(172.0,198.5)+0.35,(landY+eastEndY)*0.52);
-    walkway([[166.0,198.5,landY],[172.0,198.5,eastMidY],[179.0,195.8,eastEndY]],2.08,.48,true);
+    // Ramp B: FULL curved lakeside wooden bridge extending ALL THE WAY across the north cove
+    // until it lands squarely on the dry FOREST_TRAILS 'oeste' entrance at (209.0, 187.8)!
+    const bPts=[
+      [166.45,198.5,landY],
+      [172.0,198.8,Math.max(hMax(172.0,198.8,1.25)+0.38,landY+0.25)],
+      [178.5,197.2,Math.max(hMax(178.5,197.2,1.25)+0.38,7.95)],
+      [184.5,194.2,Math.max(hMax(184.5,194.2,1.0)+0.34,7.45)],
+      [190.5,190.8,Math.max(hMax(190.5,190.8,1.0)+0.34,7.20)],
+      [196.5,188.5,Math.max(hMax(196.5,188.5,1.0)+0.34,7.35)],
+      [202.5,187.5,Math.max(hMax(202.5,187.5,1.0)+0.30,7.68)],
+      [209.0,187.8,Math.max(hAt(209.0,187.8)+0.12,7.80)],
+    ];
+    const bEndY=bPts[bPts.length-1][2];
+    walkway(bPts,2.08,.48,true);
+    // Flat earthen-contact trailhead landing + gentle timber transition steps joining seamlessly onto the 'oeste' dirt trail!
+    addBox('wood',209.8,bEndY-.08,187.8,2.45,.16,2.25,woodMain);
+    addBox('solid',209.8,bEndY-.08,187.8,2.45,.16,2.25,white);
+    const stepEndY=Math.max(hAt(212.2,187.1)+0.04,bEndY-0.32);
+    walkway([[210.8,187.6,bEndY],[212.4,187.0,stepEndY]],2.02,.46,false);
+    for(const pu of [208.7,210.9])for(const pv of [186.8,188.8]){
+      const gf=Math.min(bEndY-.6,hAt(pu,pv)-.65);
+      addLog('bark',pu,gf,pv,pu,bEndY-.02,pv,.098,woodWet);
+    }
+    addLog('bark',209.8,hAt(209.8,186.7)-.6,186.7,209.8,bEndY+2.35,186.7,.082,woodDark);
+    addLog('bark',209.8,bEndY+2.25,186.7,209.8,bEndY+2.25,187.15,.046,woodDark);
+    addBox('bark',209.8,bEndY+2.15,187.15,.20,.05,.20,woodDark);
+    addBox('glow',209.8,bEndY+2.01,187.15,.15,.22,.15,goldGlow);
+    addBox('bark',209.8,bEndY+1.88,187.15,.18,.04,.18,woodDark);
   }
 
   // 2. Passarela do Lago da Mata (04-cachoeiras foreground) — leaves clean opening on south side at end for temple stairs!
@@ -952,9 +979,7 @@ function waterfallStructures(forest,maps,riverRoot,soilMaps=null){
         : (k==='wood'||k==='bark')
           ? (soilMaps?.madeiraLimo??maps?.wood?.[0]??null)
           : (useWood?maps?.wood?.[0]:null);
-      // Wet rainforest timber gleams softly under the waterfall mist; aged sapê roof carries real moss texture
-      const roughness=k==='wood'?.38:k==='bark'?.64:k==='roof'?.90:.84;
-      const m=new Mesh(g,new MeshStandardMaterial({vertexColors:true,...(map?{map}:{}),roughness}));
+      const m=new Mesh(g,new MeshLambertMaterial({vertexColors:true,...(map?{map}:{})}));
       m.castShadow=m.receiveShadow=true;
       m.position.copy(anchor);
       m.rotation.y=rootYaw;
@@ -1016,9 +1041,9 @@ export function buildRiver(forest,maps,soilMaps=null){
   const groundPlant=(x,z,minAboveWater,_waterH,maxSlope=0.92,sink=0.28)=>{
     const dx=x-origin.x, dz=z-origin.z;
     const su=429-F.z*dx+F.x*dz, sv=46+F.x*dx+F.z*dz;
-    // Keep plants out of the bridge, access ramps & lakeside boardwalk decks
-    if(su>162.4 && su<167.6 && sv>197 && sv<217)return null;
-    if(su>153.5 && su<180.5 && sv>192.5 && sv<200.5)return null;
+    // Keep plants out of the bridge, Ramp A, extended Ramp B lakeside boardwalk & south boardwalk
+    if(su>162.4 && su<167.6 && sv>196.5 && sv<217)return null;
+    if(su>151.0 && su<212.5 && sv>185.0 && sv<201.5)return null;
     if(su>164 && su<219 && sv>214 && sv<224.2 && Math.abs(su-213)<3.5===false)return null;
     const y=survey(x,z);
     if(y<minAboveWater)return null;
@@ -1044,9 +1069,9 @@ export function buildRiver(forest,maps,soilMaps=null){
     // Gentle rapids energy on sloped sections outside the calm Lago da Mata
     const calmLake=u>174 && u<226 ? 0.0 : 1.0;
     const rapid=Math.min(1,Math.max(0,drop*11.5))*calmLake;
-    // End the river ribbon cleanly BEFORE the ocean plane (h <= 0.08) so two waters NEVER overlap or cause double-diving!
-    const mouthFade=h<0.85?Math.min(1,Math.max(0,(0.85-h)/0.78)):0;
-    const waterY=sea+Math.max(h,0.03);
+    // Extend the flowing river corridor all the way through the mangrove to the sea (u=98 -> 82)!
+    const mouthFade=u<98?Math.min(1,Math.max(0,(98-u)/16)):0;
+    const waterY=sea+Math.max(h,0.045);
     const cx=origin.x+(v-46)*F.x-(u-429)*F.z;
     const cz=origin.z+(v-46)*F.z+(u-429)*F.x;
     const dx=nz*F.x-nx*F.z,dz=nz*F.z+nx*F.x;
@@ -1068,9 +1093,13 @@ export function buildRiver(forest,maps,soilMaps=null){
           continue;
         }
         if(randomAt(i,side,862)<.44){
+          const rdx=x-origin.x, rdz=z-origin.z;
+          const ru=429-F.z*rdx+F.x*rdz, rv=46+F.x*rdx+F.z*rdz;
+          // Keep north lakeside Ramp B bridge & trailhead completely free of floating bank boulders!
+          if(ru>162 && ru<215 && rv>183.5 && rv<202)continue;
           const size=.68+randomAt(i,side,863)*1.52;
-          const mY=minSurvey(x,z,size*0.55);
-          rocks.push([x,sea+mY-size*.28,z,size,0]);
+          const mY=minSurvey(x,z,size*0.75);
+          rocks.push([x,sea+mY-size*.72,z,size,0]);
         }else{
           const fy=groundPlant(x,z,h+0.02,h,1.25,0.22);
           if(fy!==null){
@@ -1128,6 +1157,7 @@ export function buildRiver(forest,maps,soilMaps=null){
       depths.push(depth);
       rapids.push(rapid);
       mouthFades.push(mouthFade);
+      // Encode estuary colour transition cleanly in alpha-friendly flow (mouthFade handles edge transparency)
       // Project the falling sheet away from the steep triangulated rock face.
       const push=fall*(1.43+.37*Math.sin(across*13.+s*.21)+.22*Math.cos(s*1.23+across*4.));
       pos.push(x-dz*push,waterY,z+dx*push);
@@ -1137,9 +1167,12 @@ export function buildRiver(forest,maps,soilMaps=null){
       if(i && k)indices.push(prev-1,j-1,j,prev-1,j,prev);
       if(fall<.3 && (k===1 || k===segments-1) && i%5===0 && s<374 && depth>-.8 &&
         randomAt(i,k,850)<.58+foam*.4){
+        const rdx=x-origin.x, rdz=z-origin.z;
+        const ru=429-F.z*rdx+F.x*rdz, rv=46+F.x*rdx+F.z*rdz;
+        if(ru>162 && ru<215 && rv>183.5 && rv<202)continue;
         const br=.52+randomAt(i,k,851)*1.55;
-        const minBank=minSurvey(x,z,br*0.58);
-        rocks.push([x,sea+Math.min(h-.30,minBank-br*.36),z,br,depth]);
+        const minBank=minSurvey(x,z,br*0.75);
+        rocks.push([x,sea+Math.min(h-.38,minBank-br*.72),z,br,depth]);
       }
     }
   }
@@ -1195,13 +1228,31 @@ export function buildRiver(forest,maps,soilMaps=null){
   }
   const uRockVec4=uRocks.map((v,i)=>new Vector4(v.x,v.z,uRockRad[i],uRockMeta[i]?1.0:0.0));
   const uRockFlowArr=uRockFlow.map(v=>new Vector2(v.x,v.y));
+  const [dnX1,dnZ1]=toW(224,208),[dnX2,dnZ2]=toW(170,207);
+  const dnLen=Math.hypot(dnX2-dnX1,dnZ2-dnZ1)||1;
+  const riverDownDir=new Vector2((dnX2-dnX1)/dnLen,(dnZ2-dnZ1)/dnLen);
+  const [mgX1,mgZ1]=toW(128,195),[mgX2,mgZ2]=toW(82,177);
+  const mgLen=Math.hypot(mgX2-mgX1,mgZ2-mgZ1)||1;
+  root.userData.mouthFlowDir=new Vector2((mgX2-mgX1)/mgLen,(mgZ2-mgZ1)/mgLen);
+  // Exact world-space corridor cutout passed to ocean-surface.js so ocean & river NEVER overlap!
+  const [rcX1,rcZ1]=toW(138,199),[rcX2,rcZ2]=toW(92,185);
+  root.userData.riverCutA=new Vector4(rcX1,rcZ1,rcX2,rcZ2);
+  root.userData.riverCutR=7.9;
+  const fallbackMgRoots=Array.from({length:20},()=>new Vector4(0,-9999,0,0));
   const material=new ShaderMaterial({
     transparent:true,side:DoubleSide,depthWrite:false,
     uniforms:{
-      clock:{value:0},day:{value:1},grain:{value:maps?.albedo},ripples:{value:maps?.sandNormal},
+      clock:{value:0},uFlowClock:{value:0},uFallClock:{value:0},uGustClock:{value:0},
+      day:{value:1},uRain:{value:0},uGust:{value:0},uSurge:{value:0},uFloodY:{value:0},
+      uFlowDir:{value:riverDownDir},
+      uMgFlowDir:{value:root.userData.mouthFlowDir},
+      uMgRoots:{value:fallbackMgRoots},
+      uSunDir:{value:new Vector3(0.45,0.65,-0.58)},uTwilight:{value:0},
+      grain:{value:maps?.albedo},ripples:{value:maps?.sandNormal},
       uRocks:{value:uRockVec4},uRockFlow:{value:uRockFlowArr}
     },
     vertexShader:`
+      uniform float clock,uFlowClock,uGustClock,uRain,uGust,uSurge,uFloodY;
       attribute vec4 flow;
       attribute float riverDepth;
       attribute float rapid;
@@ -1209,6 +1260,8 @@ export function buildRiver(forest,maps,soilMaps=null){
       varying float channelDepth;
       varying float rapidAmt;
       varying float estuaryFade;
+      varying float vWaveH;
+      varying vec2 vWaveSlope;
       varying vec4 route;
       varying vec3 point;
       void main(){
@@ -1216,19 +1269,56 @@ export function buildRiver(forest,maps,soilMaps=null){
         channelDepth=riverDepth;
         rapidAmt=rapid;
         estuaryFade=mouthFade;
-        point=position;
+        // Real 3D traveling river & lake undulations driven by MONOTONIC uFlowClock (never reverses!)
+        float waveAmp=0.032+rapidAmt*0.055+uRain*0.062+uSurge*0.048+uGust*0.028;
+        float edgeDamp=(1.-smoothstep(0.58,0.99,abs(flow.x)))*(1.-mouthFade)*(1.-smoothstep(0.32,0.85,flow.z));
+        float ph1=flow.y*0.58-uFlowClock*2.25+flow.x*1.8;
+        float ph2=position.x*0.36+position.z*0.28-uFlowClock*1.65;
+        float ph3=position.x*0.72-position.z*0.55+uFlowClock*2.45;
+        float wH=(sin(ph1)*0.48+sin(ph2)*0.34+cos(ph3)*0.18)*waveAmp*edgeDamp;
+        float dWx=(cos(ph2)*0.36*0.34-sin(ph3)*0.72*0.18)*waveAmp*edgeDamp;
+        float dWz=(cos(ph2)*0.28*0.34+sin(ph3)*0.55*0.18)*waveAmp*edgeDamp;
+        vec3 p=position;
+        p.y+=uFloodY*(1.-mouthFade)+wH;
+        vWaveH=wH;
+        vWaveSlope=vec2(dWx,dWz);
+        point=p;
         gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
       }`,
     fragmentShader:`
       uniform sampler2D grain,ripples;
-      uniform float clock,day;
+      uniform float clock,uFlowClock,uFallClock,uGustClock,day,uRain,uGust,uSurge,uTwilight;
+      uniform vec2 uFlowDir,uMgFlowDir;
+      uniform vec4 uMgRoots[20];
+      uniform vec3 uSunDir;
       uniform vec4 uRocks[36];
       uniform vec2 uRockFlow[36];
       varying float channelDepth;
       varying float rapidAmt;
       varying float estuaryFade;
+      varying float vWaveH;
+      varying vec2 vWaveSlope;
       varying vec4 route;
       varying vec3 point;
+      float rHash(vec2 p){
+        p=fract(p*vec2(123.34,456.21));
+        p+=dot(p,p+45.32);
+        return fract(p.x*p.y);
+      }
+      vec3 freshRainRipples(vec2 p,float t){
+        vec2 g=p*1.95;
+        vec2 id=floor(g);
+        vec2 sd=vec2(rHash(id),rHash(id+19.47));
+        vec2 lc=fract(g)-vec2(0.18)-sd*0.64;
+        float age=fract(t*(1.42+sd.y*0.52)+sd.x*31.0);
+        float rad=age*(0.24+0.11*sd.x);
+        float d=length(lc);
+        float act=step(0.18,sd.y);
+        float env=(1.-age)*smoothstep(0.02,0.16,age)*act;
+        float ring=(1.-smoothstep(0.014,0.062,abs(d-rad)))*env;
+        float w=sin((d-rad)*48.0)*exp(-abs(d-rad)*26.0)*env;
+        return vec3((lc/max(0.005,d))*w,ring);
+      }
       float causticFromWaves(vec2 n1, vec2 n2){
         float d1 = length(n1 * 2.15 + n2 * 1.45);
         float d2 = length(n1 * 1.65 - n2 * 2.05);
@@ -1237,22 +1327,37 @@ export function buildRiver(forest,maps,soilMaps=null){
       }
       void main(){
         vec3 eye=normalize(cameraPosition-point);
+        float camDist=length(cameraPosition-point);
         float bank=smoothstep(.34,.93,abs(route.x));
-        float speed=1.45+rapidAmt*2.15+route.z*2.6;
-        vec2 uv=vec2(route.x*1.65,(route.y-clock*speed)*.24);
+        // Strictly monotonic flow phases (uFlowClock / uGustClock) -> NEVER reverses or spikes when rain changes!
+        float speed=1.18+rapidAmt*1.65+route.z*2.0;
+        vec2 uv=vec2(route.x*1.45,(route.y-uFlowClock*speed)*.19);
         vec2 n1=texture2D(ripples,uv).rg-.5;
-        vec2 n2=texture2D(ripples,mat2(.76,-.65,.65,.76)*point.xz*.30+clock*vec2(-.032,.028)).rg-.5;
-        vec2 wave=n1+n2*.85;
-        float fine=texture2D(grain,uv*vec2(3.2,.82)+wave*.12).g;
-        // Fixed Z-scroll sign (+clock moves downstream toward -Z, matching riverRows!)
-        float fine2=texture2D(grain,point.xz*.88+vec2(-clock*0.04,clock*0.24)).r;
-        float fine3=texture2D(grain,point.xz*1.65+vec2(clock*0.05,clock*0.36)).g;
-        float streak=texture2D(grain,uv*vec2(1.9,.42)).g;
+        vec2 n2=texture2D(ripples,mat2(.76,-.65,.65,.76)*point.xz*.24+vec2(-uGustClock*0.032,uFlowClock*0.042)).rg-.5;
+        // Passing wind gust bands sweeping capillary ripples across calm Lago da Mata mirror pools
+        float calmPool=(1.-smoothstep(0.08,0.45,rapidAmt))*(1.-smoothstep(0.15,0.55,route.z));
+        float gustBand=smoothstep(0.32,0.78,texture2D(grain,point.xz*0.042+vec2(-uGustClock*0.09,uGustClock*0.14)).r);
+        float gustChop=gustBand*(0.10+uGust*0.72)*calmPool;
+        vec2 wave=(n1*0.85+n2*0.72)*(0.92+uRain*0.62+uGust*0.48+uSurge*0.36+gustChop*0.58)+vWaveSlope*(2.2+uRain*1.3+uSurge*0.9);
+        // Raindrop impact ripple rings across river & calm Lago da Mata surfaces
+        float dropRing=0.;
+        if(uRain>0.06 && route.z<0.32 && camDist<62.0){
+          float rFade=uRain*(1.-smoothstep(22.0,62.0,camDist))*(1.-smoothstep(0.12,0.32,route.z));
+          vec3 rd1=freshRainRipples(point.xz,clock);
+          vec3 rd2=freshRainRipples(point.xz*1.37+vec2(4.3,-2.9),clock*1.18+7.1);
+          wave+=(rd1.xy*0.62+rd2.xy*0.42)*0.22*rFade;
+          dropRing=max(rd1.z,rd2.z)*rFade;
+        }
+        float fine=texture2D(grain,uv*vec2(2.1,.72)+wave*.09).g;
+        // Strictly aligned downstream scroll using uFlowDir (exact match with river UV, leaves & 3D foam!)
+        float fine2=texture2D(grain,point.xz*.72-uFlowDir*uFlowClock*0.24).r;
+        float fine3=texture2D(grain,point.xz*1.35-uFlowDir*uFlowClock*0.36).g;
+        float streak=texture2D(grain,uv*vec2(1.4,.36)).g;
         // === DIRECTIONAL BOULDER IMPACT FOAM (NO 360° rings! Upstream impact crescent + trailing V-wake only!) ===
         float rockCollar=0.;
         float rockWake=0.;
         float rockRipple=0.;
-        float energy=0.58+0.42*clamp(rapidAmt*1.5+route.z,0.,1.);
+        float energy=(0.58+0.42*clamp(rapidAmt*1.5+route.z,0.,1.))*(1.0+uSurge*0.55);
         if(estuaryFade<0.85){
           for(int i=0;i<36;i++){
             if(uRocks[i].w<0.5)continue;
@@ -1284,32 +1389,101 @@ export function buildRiver(forest,maps,soilMaps=null){
             rockRipple+=ringWave*0.28;
           }
         }
+        // Live animated downstream foam wakes around submerged mangrove prop roots INSIDE the river corridor!
+        float mgRootWake=0.;
+        if(camDist<110.0){
+          vec2 mf=normalize(uMgFlowDir+vec2(1e-5));
+          vec2 mp=vec2(-mf.y,mf.x);
+          float mTexA=texture2D(grain,point.xz*0.46-mf*uFlowClock*0.42).g;
+          float mTexB=texture2D(grain,point.xz*0.92-mf*uFlowClock*0.64).r;
+          float mFoam=smoothstep(0.28,0.76,mTexA*0.58+mTexB*0.46);
+          for(int i=0;i<20;i++){
+            if(uMgRoots[i].w<0.5)continue;
+            vec2 toM=point.xz-uMgRoots[i].xy;
+            float mr=uMgRoots[i].z*0.92;
+            float mMax=mr*2.9;
+            if(abs(toM.x)>mMax || abs(toM.y)>mMax)continue;
+            float md=length(toM);
+            if(md>mMax)continue;
+            float mAlong=dot(toM,mf)/max(0.1,mr);
+            float mAcross=abs(dot(toM,mp))/max(0.1,mr);
+            float mDr=md/max(0.1,mr);
+            // Impact crescent hitting the upstream face of the mangrove roots
+            float mFront=smoothstep(0.20,-0.55,mAlong)*(1.-smoothstep(0.05,0.40,abs(mDr-0.78)))*mFoam;
+            // Trailing silky wake flowing DOWNSTREAM toward the sea
+            float mSpread=0.28+max(0.,mAlong)*0.24;
+            float mArm=smoothstep(-0.05,0.42,mAlong)*(1.-smoothstep(0.42,2.55,mAlong))*exp(-pow(abs(mAcross-mSpread)/0.25,2.0))*mFoam;
+            float mLee=smoothstep(0.12,0.72,mAlong)*(1.-smoothstep(0.72,1.95,mAlong))*exp(-mAcross*mAcross*3.2)*mTexB*0.42;
+            mgRootWake=max(mgRootWake,(mFront*0.68+mArm*0.64+mLee)*(0.88+uSurge*0.36));
+          }
+        }
         float fresnel=pow(1.-clamp(abs(eye.y+dot(wave+vec2(rockRipple),eye.xz)*.58),0.,1.),3.4);
         float shallow=1.-smoothstep(.08,2.9,channelDepth);
         float bankShade=mix(1.,0.46,smoothstep(.42,.95,abs(route.x))*(1.-estuaryFade*.4));
         vec3 deepPool=mix(vec3(.004,.078,.056),vec3(.018,.040,.024),estuaryFade);
         vec3 shallowPool=mix(vec3(.022,.205,.128),vec3(.036,.075,.046),estuaryFade);
+        // Serra do Mar turbidity ("cabeça d'água"): shifts from clear emerald to warm olive-silt during heavy rain!
+        deepPool=mix(deepPool,vec3(.048,.054,.024),uSurge*0.72);
+        shallowPool=mix(shallowPool,vec3(.112,.106,.050),uSurge*0.68);
         vec3 water=mix(deepPool,shallowPool,shallow)*bankShade;
-        float aeration=clamp((rockCollar*0.42+rockWake*0.36+rapidAmt*0.34+smoothstep(0.35,0.85,route.z)*0.68),0.,1.)*(1.-estuaryFade);
-        water=mix(water,vec3(.08,.36,.32),aeration*0.48);
+        float aeration=clamp((rockCollar*0.42+rockWake*0.36+rapidAmt*(0.34+uSurge*0.30)+smoothstep(0.35,0.85,route.z)*0.68),0.,1.)*(1.-estuaryFade);
+        water=mix(water,vec3(.08,.36,.32),aeration*0.48*(1.-uSurge*0.45));
         float caustic=causticFromWaves(n1, n2);
         float causticSharp=pow(max(0.0001,clamp(caustic*1.25,0.,1.)),2.2);
-        water+=vec3(.22,.36,.18)*causticSharp*(.32+.68*shallow)*(1.-estuaryFade*.85)*bankShade;
-        vec3 reflCol=mix(vec3(.045,.17,.12),vec3(.04,.08,.05),estuaryFade);
-        water=mix(water,reflCol,.48*fresnel);
+        water+=vec3(.22,.36,.18)*causticSharp*(.32+.68*shallow)*(1.-estuaryFade*.85)*(1.-uSurge*0.80)*bankShade;
+        // Dynamic sky, sunset/twilight & storm Fresnel reflections + solar glitter
+        vec3 sDir=normalize(uSunDir+vec3(1e-4));
+        vec3 sNorm=normalize(vec3(-wave.x*1.25,1.0,-wave.y*1.25));
+        // Subtle sunlit crest vs cool trough shading so 3D undulations visibly read at every distance!
+        float crestTone=clamp(0.84+vWaveH*4.6,0.72,1.24);
+        water*=crestTone;
+        vec3 reflDir=reflect(-eye,sNorm);
+        float skyUp=clamp(reflDir.y,0.,1.);
+        vec3 canopyTint=mix(vec3(.042,.155,.102),vec3(.036,.078,.048),estuaryFade);
+        vec3 skyClear=mix(vec3(.42,.62,.72),vec3(.16,.36,.58),skyUp);
+        vec3 skySunset=mix(vec3(.92,.44,.22),vec3(.24,.22,.38),skyUp);
+        vec3 skyStorm=mix(vec3(.20,.23,.24),vec3(.11,.13,.15),skyUp);
+        vec3 dynSky=mix(skyClear,skySunset,uTwilight*(1.-uRain*0.8));
+        dynSky=mix(dynSky,skyStorm,clamp(uRain*0.82,0.,0.9));
+        vec3 reflCol=mix(canopyTint,dynSky,smoothstep(0.08,0.68,skyUp)*0.68+0.18);
+        // Gust silver sheen streak sweeping across calm mirror surface
+        reflCol+=vec3(.16,.20,.18)*gustChop*0.42*(1.-uRain*0.5);
+        float fresStrength=mix(0.46,0.68,uTwilight*(1.-uRain*0.7))*(1.-gustChop*0.18);
+        water=mix(water,reflCol,fresStrength*fresnel);
+        // Sun-path sparkle glitter on rippling water (suppressed in heavy rain)
+        vec3 hVec=normalize(sDir+eye);
+        float specSun=pow(max(0.0001,dot(sNorm,hVec)),72.0)*(1.-uRain*0.88)*smoothstep(-0.02,0.22,sDir.y);
+        vec3 sunSparkCol=mix(vec3(1.0,.96,.84),vec3(1.0,.62,.32),uTwilight);
+        water+=sunSparkCol*specSun*0.58*(1.-estuaryFade*0.55)*day;
+        // Subtle glistening raindrop ring highlight
+        water+=vec3(.55,.68,.66)*dropRing*0.24*(1.-estuaryFade*0.6);
         water+=vec3(.34,.48,.40)*smoothstep(.18,.52,wave.x+wave.y+rockRipple)*(.50+.72*rapidAmt)*(1.-estuaryFade*.7);
-        // Tightened waterfall threshold so calm Lago da Mata stays clear emerald RIGHT up to the lip!
-        float fallTex=smoothstep(0.20,0.72,streak*0.46+fine*0.34+fine2*0.38);
-        float fallLip=smoothstep(0.34,0.62,route.z)*(1.-smoothstep(0.75,0.99,route.z));
-        float falls=smoothstep(0.42,0.86,route.z)*(0.45+0.88*fallTex+0.34*fallLip)*(1.-bank*.46);
-        float churn=(1.-route.z)*route.w*(1.-bank*.65)*(.48+1.35*fine+0.78*fine2+wave.y*.42);
-        float riffle=rapidAmt*(1.-route.z)*smoothstep(.24,.64,fine*.52+streak*.46+fine2*.38+wave.y*.45)*(1.-bank*.24)*0.88;
-        float bankLace=bank*smoothstep(.0,.35,1.-channelDepth*.9)*smoothstep(.28,.58,fine+wave.x*.22)*.34*(1.-estuaryFade);
-        float rockFoam=clamp(rockCollar+rockWake,0.,0.86);
+        // Seamless vertical waterfall ribbons (zero sharp horizontal teal/white cutoff!)
+        float fallTex=smoothstep(0.14,0.72,streak*0.50+fine*0.30+fine2*0.36);
+        float fallStreak=smoothstep(0.18,0.82,texture2D(grain,vec2(route.x*5.2,route.y*0.16-uFlowClock*1.45)).g*0.62+streak*0.48);
+        float fallMask=smoothstep(0.06,0.58,route.z);
+        float fallLip=smoothstep(0.04,0.28,route.z)*(1.-smoothstep(0.32,0.82,route.z))*(0.38+uSurge*0.28);
+        float fallBase=smoothstep(0.68,0.98,route.z)*0.34;
+        float falls=fallMask*(0.30+0.68*fallTex+0.42*fallStreak+fallBase)+fallLip*fallStreak;
+        falls*=(1.-bank*.32);
+        float churn=(1.-smoothstep(0.35,0.92,route.z))*route.w*(1.-bank*.62)*(.50+1.25*fine+0.75*fine2+wave.y*.42)*(1.0+uSurge*0.42);
+        float riffle=rapidAmt*(1.-route.z)*smoothstep(.24,.64,fine*.52+streak*.46+fine2*.38+wave.y*.45)*(1.-bank*.24)*(0.88+uSurge*0.55);
+        float bankLace=bank*smoothstep(.0,.35,1.-channelDepth*.9)*smoothstep(.28,.58,fine+wave.x*.22)*(.34+uSurge*.24)*(1.-estuaryFade);
+        float rockFoam=clamp(max(rockCollar+rockWake,mgRootWake),0.,0.92);
         float foam=clamp(max(max(max(falls,churn),riffle),rockFoam)+bankLace,0.,1.);
         vec3 foamTint=mix(vec3(.82,.92,.94),vec3(.97,.99,1.0),smoothstep(0.25,0.88,foam));
+        foamTint=mix(foamTint,vec3(.86,.83,.72),uSurge*0.32);
         vec3 col=mix(water,foamTint,foam);
-        float baseAlpha=mix(.84-.40*shallow+.16*fresnel,.98,foam);
+        float baseAlpha=mix(min(0.95,.84-.40*shallow+.16*fresnel+uSurge*0.20),.98,foam);
+        // Underside view (Snell's Window + emerald total internal reflection when diving in Lago da Mata / Rio!)
+        if(cameraPosition.y < point.y){
+          float lookUp=clamp(abs(eye.y),0.,1.);
+          float snellWindow=smoothstep(0.42,0.78,lookUp+dot(wave,eye.xz)*0.25);
+          vec3 tirCol=mix(vec3(.02,.18,.14),vec3(.06,.34,.27),smoothstep(0.,1.,fine2));
+          vec3 skyThru=mix(vec3(.18,.56,.48),vec3(.62,.90,.82),snellWindow);
+          col=mix(tirCol,skyThru,snellWindow*0.78);
+          baseAlpha=mix(0.88,0.42,snellWindow);
+        }
         float alpha=baseAlpha*(1.-smoothstep(.15,.98,estuaryFade));
         gl_FragColor=vec4(col*(.09+.91*day),alpha);
         #include <tonemapping_fragment>
@@ -1338,9 +1512,9 @@ export function buildRiver(forest,maps,soilMaps=null){
       }`,
     fragmentShader:`
       varying float opacity;
-      uniform float day;
+      uniform float day,uSurge;
       void main(){
-        gl_FragColor=vec4(vec3(.08+.9*day),opacity*(1.-smoothstep(0.,.5,length(gl_PointCoord-.5))));
+        gl_FragColor=vec4(vec3(.08+.9*day),opacity*(0.85+uSurge*0.75)*(1.-smoothstep(0.,.5,length(gl_PointCoord-.5))));
         #include <colorspace_fragment>
       }`
   }));
@@ -1357,19 +1531,18 @@ export function buildRiver(forest,maps,soilMaps=null){
     [223.5,207.4,1.65],[223.8,211.4,1.55],[227.4,205.4,2.2],[227.8,212.2,2.0],
     [229.8,204.2,2.6],[230.2,213.6,2.4],[224.6,201.2,2.7],[225.2,216.2,2.6],
     // Lower spillway canyon shoulder boulders framing the waterfall drop under the bridge
-    [173.8,201.5,2.8],[174.5,213.8,2.7],[170.5,201.2,2.6],[171.2,214.2,2.5],
-    [168.0,202.2,2.2],[168.6,213.0,2.3],[163.5,199.8,2.4],[163.8,215.2,2.3],
-    // Terraced outcrops breaking up the smooth steep dirt bank opposite the temple (fixes bare vertical walls!)
-    [188.0,191.5,2.8],[195.0,189.0,3.2],[204.0,189.8,2.8],[212.0,191.5,3.0],
-    [183.5,193.8,2.3],[192.2,193.5,2.1],[200.5,192.2,2.5],[208.5,192.8,2.4],
-    [217.5,193.5,2.9],[221.5,197.2,2.5],[177.0,195.5,2.5],[173.5,214.0,2.3],
+    [173.8,201.5,2.8],[174.5,213.8,2.7],[170.5,201.6,2.5],[171.2,214.2,2.5],
+    [168.0,202.2,2.2],[168.6,213.0,2.3],[162.8,202.2,2.1],[163.8,215.2,2.3],
+    // Terraced outcrops framing the far bank behind the extended north walkway (zero collision or floating!)
+    [217.5,193.5,2.9],[221.5,197.2,2.5],[173.5,214.0,2.3],
+    [194.0,196.2,1.8],[201.5,196.5,1.9],
     // Clear terraced framing along the south boardwalk (north bridgehead access is now a clear wooden ramp!)
     [169.5,216.8,1.9],[172.2,218.2,2.2],[175.4,217.6,1.8],[178.2,219.5,2.0],
     [181.2,222.5,2.3],[185.0,224.2,2.6],[191.0,225.8,2.4],
   ]){
     const [wx,wz]=toW(hu,hv);
-    const minW=minSurvey(wx,wz,hs*0.62);
-    rocks.push([wx,sea+minW-hs*.54,wz,hs,0,false,hs*0.72,sea+minW+hs*0.18]);
+    const minW=minSurvey(wx,wz,hs*0.72);
+    rocks.push([wx,sea+minW-hs*.90,wz,hs,0,false,hs*0.72,sea+minW+hs*0.18]);
     if(hs>1.5){
       const bx=wx+(randomAt(hu,hv,981)-.5)*1.8, bz=wz+(randomAt(hu,hv,982)-.5)*1.8;
       const by=groundPlant(bx,bz,-99,0,1.15,0.28);
@@ -1523,14 +1696,16 @@ export function buildRiver(forest,maps,soilMaps=null){
   const peperomiaMesh=peperomias(pepSites);
   if(peperomiaMesh)root.add(peperomiaMesh);
   // Iconic Juçara palms framing the upper waterfall & temple vista (palmeira-jucara.png!)
+  // Strictly placed on dry, moderate-gradient ground away from the river channel & bridge corridor.
   const palmSites=[];
   for(const [pu,pv,ps] of [
-    [228.0,224.8,1.15],[221.5,227.5,1.05],[204.5,228.0,1.18],[193.5,226.5,1.02],
-    [232.0,200.5,1.22],[224.5,194.2,1.08],[212.5,191.2,1.12],[196.0,189.8,1.15],
-    [182.5,192.5,1.04],[172.0,196.8,0.96],[172.2,219.5,1.02],[161.5,217.0,0.95],
+    [228.0,224.8,1.15],[221.5,227.5,1.05],[206.5,232.0,1.18],[193.5,226.5,1.02],
+    [234.5,198.2,1.18],[224.5,194.2,1.08],[214.5,183.0,1.12],[196.0,181.2,1.15],
+    [183.5,182.2,1.04],[172.0,191.5,0.96],[172.2,219.5,1.02],[161.5,217.0,0.95],
   ]){
     const [px,pz]=toW(pu,pv), py=survey(px,pz);
-    if(py>4.0)palmSites.push([px,sea+py,pz,ps]);
+    const pSlope=Math.hypot(survey(px+1,pz)-survey(px-1,pz),survey(px,pz+1)-survey(px,pz-1))*0.5;
+    if(py>4.2 && pSlope<1.45)palmSites.push([px,sea+py,pz,ps]);
   }
   const palmMesh=riverPalms(palmSites,soilMaps?.bark??null);
   if(palmMesh)root.add(palmMesh);
@@ -1540,103 +1715,101 @@ export function buildRiver(forest,maps,soilMaps=null){
   {
     const curtainMat=new ShaderMaterial({
       transparent:true,depthWrite:false,side:DoubleSide,
-      uniforms:{clock:material.uniforms.clock,day:material.uniforms.day,grain:{value:maps?.albedo??null}},
+      uniforms:{clock:material.uniforms.uFallClock,day:material.uniforms.day,uSurge:material.uniforms.uSurge,grain:{value:maps?.albedo??null}},
       vertexShader:`
-        uniform float clock;
+        uniform float clock,uSurge;
         varying vec2 vUv;
         varying vec3 vNormalW;
         varying vec3 vWorldPos;
         void main(){
           vUv=uv;
-          // Subtle living ripple pulsing smoothly down the full-width 3D sheet (vUv.y: 0=lip -> 1=plunge)
-          float pulse=(sin(vUv.y*16.0-clock*7.2+vUv.x*22.0)*0.05+cos(vUv.x*34.0-clock*4.8)*0.032)*sin(vUv.y*3.14159);
-          vec3 displaced=position+normal*pulse;
+          // Living ripple & swelling water volume during heavy rain (monotonic uFallClock!)
+          float pulse=(sin(vUv.y*14.0-clock*5.4+vUv.x*18.0)*0.05+cos(vUv.x*26.0-clock*3.8)*0.032)*sin(vUv.y*3.14159);
+          vec3 displaced=position+normal*(pulse+uSurge*0.16*sin(vUv.y*3.14159));
           vec4 wp=modelMatrix*vec4(displaced,1.);
           vWorldPos=wp.xyz;
           vNormalW=normalize(mat3(modelMatrix)*normal);
           gl_Position=projectionMatrix*viewMatrix*wp;
         }`,
       fragmentShader:`
-        uniform float clock,day; uniform sampler2D grain;
+        uniform float clock,day,uSurge; uniform sampler2D grain;
         varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
         void main(){
-          // vUv.x = 0..1 across full waterfall width; vUv.y = 0 (top lip) -> 1 (submerged bottom)
           vec3 viewDir=normalize(cameraPosition-vWorldPos);
           float facing=abs(dot(normalize(vNormalW),viewDir));
-          float n1=texture2D(grain,vec2(vUv.x*4.5, vUv.y*1.9-clock*1.45)).g;
-          float n2=texture2D(grain,vec2(vUv.x*9.2+0.19, vUv.y*3.4-clock*2.15)).r;
-          float n3=texture2D(grain,vec2(vUv.x*2.4, vUv.y*1.1-clock*0.95)).b;
-          float streak=texture2D(grain,vec2(vUv.x*14.5, vUv.y*0.85-clock*1.85)).g;
-          // Natural multi-stream sculpted lobes inside ONE continuous sheet (never dark gaps!)
-          float lobe=0.5+0.5*sin(vUv.x*25.0+n3*2.4);
-          // Soft rock-hugging side feathering + smooth top crest + deeply submerged bottom blend
+          float n1=texture2D(grain,vec2(vUv.x*3.8, vUv.y*1.6-clock*1.05)).g;
+          float n2=texture2D(grain,vec2(vUv.x*7.6+0.19, vUv.y*2.8-clock*1.55)).r;
+          float n3=texture2D(grain,vec2(vUv.x*2.2, vUv.y*1.0-clock*0.72)).b;
+          float streak=texture2D(grain,vec2(vUv.x*11.0, vUv.y*0.75-clock*1.32)).g;
+          float lobe=0.5+0.5*sin(vUv.x*20.0+n3*2.4);
+          // Rock-hugging edges spanning full river width (widthScale=1.06 handles outer bank tuck!)
           float sideFade=smoothstep(0.0,0.08,vUv.x)*(1.-smoothstep(0.92,1.0,vUv.x));
-          float topFade=smoothstep(0.0,0.10,vUv.y);
-          float botFade=1.-smoothstep(0.68,0.99,vUv.y);
-          float lipCrest=smoothstep(0.03,0.16,vUv.y)*(1.-smoothstep(0.16,0.42,vUv.y))*0.42;
-          float botBoil=smoothstep(0.46,0.84,vUv.y)*0.55;
-          float foamVein=smoothstep(0.28,0.72,n1*0.38+n2*0.34+streak*0.42+lobe*0.18);
+          float topFade=smoothstep(0.0,0.28,vUv.y);
+          float botFade=1.-smoothstep(0.55,1.0,vUv.y);
+          float lipCrest=smoothstep(0.03,0.18,vUv.y)*(1.-smoothstep(0.18,0.44,vUv.y))*(0.42+uSurge*0.32);
+          float botBoil=smoothstep(0.46,0.88,vUv.y)*(0.56+uSurge*0.32);
+          float foamVein=smoothstep(0.28-uSurge*0.14,0.70,n1*0.38+n2*0.34+streak*0.40+lobe*0.18);
           float glint=pow(max(0.0001,streak*0.58+n2*0.42),3.0)*smoothstep(0.05,0.75,facing);
-          vec3 clearWater=mix(vec3(0.04,0.34,0.34),vec3(0.22,0.62,0.60),clamp(n3*0.55+facing*0.45,0.,1.));
-          vec3 foamWhite=mix(vec3(0.84,0.95,0.96),vec3(1.0,1.0,1.0),smoothstep(0.32,0.88,foamVein+botBoil+lipCrest));
-          vec3 col=mix(clearWater,foamWhite,clamp(foamVein*0.82+botBoil*0.62+lipCrest,0.,1.));
-          col+=vec3(0.82,0.96,0.97)*glint*0.38;
-          col*=0.80+0.26*clamp(vNormalW.y*0.6+0.4,0.,1.);
-          float alpha=clamp((0.62+foamVein*0.34+botBoil*0.24)*sideFade*topFade*botFade,0.,0.94);
+          vec3 clearWater=mix(vec3(0.04,0.34,0.34),vec3(0.20,0.58,0.56),clamp(n3*0.55+facing*0.45,0.,1.));
+          clearWater=mix(clearWater,vec3(0.16,0.18,0.09),uSurge*0.45);
+          vec3 foamWhite=mix(vec3(0.86,0.95,0.96),vec3(1.0,1.0,1.0),smoothstep(0.28,0.86,foamVein+botBoil+lipCrest));
+          foamWhite=mix(foamWhite,vec3(0.88,0.86,0.76),uSurge*0.24);
+          vec3 col=mix(clearWater,foamWhite,clamp(foamVein*0.86+botBoil*0.64+lipCrest,0.,1.));
+          col+=vec3(0.82,0.96,0.97)*glint*0.32;
+          col*=0.82+0.24*clamp(vNormalW.y*0.6+0.4,0.,1.);
+          float alpha=clamp((0.52+uSurge*0.34+foamVein*0.38+botBoil*0.26)*sideFade*topFade*botFade,0.,0.95);
           gl_FragColor=vec4(col*(0.18+0.82*day),alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
     });
-    // Inner continuous translucent emerald-aqua water curtain tucked behind the frothy sheet for real depth
+    // Inner translucent emerald-aqua sheet draped directly underneath the frothy crest
     const liquidMat=new ShaderMaterial({
       transparent:true,depthWrite:false,side:DoubleSide,
-      uniforms:{clock:material.uniforms.clock,day:material.uniforms.day,grain:{value:maps?.albedo??null}},
+      uniforms:{clock:material.uniforms.uFallClock,day:material.uniforms.day,uSurge:material.uniforms.uSurge,grain:{value:maps?.albedo??null}},
       vertexShader:curtainMat.vertexShader,
       fragmentShader:`
-        uniform float clock,day; uniform sampler2D grain;
+        uniform float clock,day,uSurge; uniform sampler2D grain;
         varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
         void main(){
           vec3 viewDir=normalize(cameraPosition-vWorldPos);
           float facing=abs(dot(normalize(vNormalW),viewDir));
-          float n1=texture2D(grain,vec2(vUv.x*5.2, vUv.y*2.2-clock*1.75)).g;
-          float n2=texture2D(grain,vec2(vUv.x*11.0+0.31, vUv.y*1.2-clock*1.25)).r;
-          float sideFade=smoothstep(0.0,0.07,vUv.x)*(1.-smoothstep(0.93,1.0,vUv.x));
-          float topFade=smoothstep(0.0,0.08,vUv.y);
-          float botFade=1.-smoothstep(0.72,1.0,vUv.y);
-          float spec=pow(max(0.0001,n1*0.55+n2*0.45),3.4);
-          vec3 col=mix(vec3(0.03,0.34,0.33),vec3(0.32,0.74,0.72),clamp(facing*0.55+n1*0.35,0.,1.));
-          col+=vec3(0.92,0.99,1.0)*spec*0.52;
-          float alpha=sideFade*topFade*botFade*(0.62+0.26*facing+spec*0.18);
-          gl_FragColor=vec4(col*(0.16+0.84*day),clamp(alpha,0.,0.88));
+          float n1=texture2D(grain,vec2(vUv.x*4.4, vUv.y*1.9-clock*1.25)).g;
+          float n2=texture2D(grain,vec2(vUv.x*9.0+0.31, vUv.y*1.1-clock*0.92)).r;
+          float sideFade=smoothstep(0.0,0.09,vUv.x)*(1.-smoothstep(0.91,1.0,vUv.x));
+          float topFade=smoothstep(0.0,0.26,vUv.y);
+          float botFade=1.-smoothstep(0.58,1.0,vUv.y);
+          float spec=pow(max(0.0001,n1*0.55+n2*0.45),3.2);
+          vec3 col=mix(vec3(0.03,0.32,0.31),vec3(0.28,0.68,0.66),clamp(facing*0.55+n1*0.35,0.,1.));
+          col=mix(col,vec3(0.18,0.20,0.10),uSurge*0.42);
+          col+=vec3(0.92,0.99,1.0)*spec*0.44;
+          float alpha=sideFade*topFade*botFade*(0.46+uSurge*0.28+0.20*facing+spec*0.14);
+          gl_FragColor=vec4(col*(0.16+0.84*day),clamp(alpha,0.,0.86));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
     });
-    const buildSheet=(u0,v0,yTop,u1,v1,yBot,width,offsetBack=0,segU=36,segV=18)=>{
-      const [x0,z0]=toW(u0,v0),[x1,z1]=toW(u1,v1);
-      const fx=x1-x0, fz=z1-z0, len=Math.hypot(fx,fz)||1;
-      const nx=fx/len, nz=fz/len;
-      const px=-nz, pz=nx;
+    // Contour-hugging cascade sheet built directly from real riverRows heights & widths (ZERO levitating!)
+    const buildContourSheet=(uStart,uEnd,widthScale=0.92,centerLift=0.14,edgeDrop=-0.26,segU=28)=>{
+      const slice=rows.filter(([u])=>u<=uStart && u>=uEnd);
+      if(slice.length<2)return null;
       const posArr=[], uvArr=[], idxArr=[];
+      const segV=slice.length-1;
       for(let iv=0;iv<=segV;iv++){
-        const v=iv/segV; // 0 (crest lip) -> 1 (plunge deeply below water surface)
-        const horiz=Math.pow(v,0.74);
-        const vert=Math.pow(v,1.38);
-        const archDrop=v*v*0.45;
+        const v=iv/segV;
+        const [ru,rv,rnx,rnz,rh,rr]=slice[iv];
+        const [cx,cz]=toW(ru,rv);
+        const dx=rnz*F.x-rnx*F.z, dz=rnz*F.z+rnx*F.x;
+        const halfW=rr*widthScale;
+        // Tuck both head (v=0) and tail (v=1) slightly below water surface so ZERO floating seam!
+        const endTuck=v<0.12?(-0.14*(1-v/0.12)):(v>0.85?(-0.24*((v-0.85)/0.15)):0);
         for(let iu=0;iu<=segU;iu++){
           const u=iu/segU;
-          const across=u-0.5;
-          // Fan gently wider at the bottom so waterfall fills the entire rocky alcove!
-          const wAt=width*(1.0+v*0.14);
-          const edgeCurl=Math.pow(Math.abs(across)*2.0,2.2)*0.32;
-          // Sculpted organic longitudinal ribs so the sheet looks like rich 3D plunging water, never a flat plane!
-          const bulge=(0.24*Math.sin(u*Math.PI*6.0+v*0.8)+0.13*Math.cos(u*Math.PI*13.0-v*1.4))*Math.sin(v*Math.PI);
-          const shift=offsetBack+bulge-edgeCurl;
-          const x=x0+fx*horiz+px*(across*wAt)+nx*shift;
-          const z=z0+fz*horiz+pz*(across*wAt)+nz*shift;
-          const y=yTop+(yBot-yTop)*vert-archDrop;
-          posArr.push(x,y,z);
+          const across=(u-0.5)*2.0; // -1..1
+          const arch=Math.max(0,1-across*across);
+          const rib=(0.09*Math.sin(u*Math.PI*7.0+v*2.2)+0.05*Math.cos(u*Math.PI*13.0-v*3.1))*Math.sin(v*Math.PI)*arch;
+          const yOff=edgeDrop+(centerLift-edgeDrop)*arch+rib+endTuck;
+          posArr.push(cx+dx*(across*halfW),sea+rh+yOff,cz+dz*(across*halfW));
           uvArr.push(u,v);
         }
       }
@@ -1654,45 +1827,42 @@ export function buildRiver(forest,maps,soilMaps=null){
       g.computeVertexNormals();
       return g;
     };
-    const addChute=(u0,v0,yTop,u1,v1,yBot,width)=>{
-      // Inner continuous glossy emerald water curtain extending safely beneath the lake surface
-      const inner=new Mesh(buildSheet(u0,v0,yTop+0.12,u1,v1,yBot-0.75,width+0.6,-0.22,36,18),liquidMat);
-      inner.renderOrder=3;
-      fallCurtains.add(inner);
-      // Outer continuous frothy lacy whitewater sheet layered directly in front for lush 3D volume
-      const outer=new Mesh(buildSheet(u0,v0,yTop+0.18,u1,v1,yBot-0.55,width+0.3,0.14,36,18),curtainMat);
-      outer.renderOrder=4;
-      fallCurtains.add(outer);
-      // Fine mist & spray anchor bank across the full plunge impact line
-      const [x0,z0]=toW(u0,v0),[x1,z1]=toW(u1,v1);
-      const fx=x1-x0, fz=z1-z0, len=Math.hypot(fx,fz)||1;
-      const px=-fz/len, pz=fx/len;
-      for(let d=0;d<130;d++){
-        const sOff=(randomAt(d,u0,1241)-0.5)*width*1.12;
-        const fPush=0.76+randomAt(d,v0,1242)*0.30;
-        dropletAnchors.push(x0+fx*fPush+px*sOff,yBot+0.36,z0+fz*fPush+pz*sOff);
+    const addContourChute=(uStart,uEnd,widthScale=0.90)=>{
+      const innerGeo=buildContourSheet(uStart,uEnd,widthScale+0.04,0.08,-0.28,28);
+      const outerGeo=buildContourSheet(uStart,uEnd,widthScale,0.20,-0.24,28);
+      if(innerGeo){const inner=new Mesh(innerGeo,liquidMat);inner.renderOrder=3;fallCurtains.add(inner);}
+      if(outerGeo){const outer=new Mesh(outerGeo,curtainMat);outer.renderOrder=4;fallCurtains.add(outer);}
+      // Seed fine mist & spray droplets along the lower half of the real contour chute
+      const tail=rows.filter(([u])=>u<=uEnd+3 && u>=uEnd-1);
+      for(let d=0;d<110;d++){
+        const rr=tail[d%Math.max(1,tail.length)];
+        if(!rr)continue;
+        const [rx,rz]=toW(rr[0],rr[1]);
+        const dx=rr[3]*F.x-rr[2]*F.z, dz=rr[3]*F.z+rr[2]*F.x;
+        const lat=(randomAt(d,Math.round(uEnd),1241)-0.5)*rr[5]*1.45;
+        dropletAnchors.push(rx+dx*lat,sea+rr[4]+0.22,rz+dz*lat);
       }
     };
     const plungeMat=new ShaderMaterial({
       transparent:true,depthWrite:false,side:DoubleSide,
-      uniforms:{clock:material.uniforms.clock,day:material.uniforms.day,grain:{value:maps?.albedo??null}},
+      uniforms:{clock:material.uniforms.uFallClock,day:material.uniforms.day,uSurge:material.uniforms.uSurge,grain:{value:maps?.albedo??null}},
       vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader:`
-        uniform float clock,day; uniform sampler2D grain; varying vec2 vUv;
+        uniform float clock,day,uSurge; uniform sampler2D grain; varying vec2 vUv;
         void main(){
-          // Soft organic foaming apron expanding smoothly downstream (zero hard square edge or fake concentric rings!)
           vec2 p=(vUv-vec2(0.5,0.44))*2.0;
           float r=length(p*vec2(0.95,1.08));
-          float n1=texture2D(grain,vUv*3.4+vec2(clock*0.18,-clock*0.52)).g;
-          float n2=texture2D(grain,vUv*6.8-vec2(clock*0.26,clock*0.44)).r;
-          float n3=texture2D(grain,vUv*2.1+vec2(0.3,-clock*0.32)).b;
+          float n1=texture2D(grain,vUv*3.4+vec2(clock*0.14,-clock*0.38)).g;
+          float n2=texture2D(grain,vUv*6.8-vec2(clock*0.20,clock*0.32)).r;
+          float n3=texture2D(grain,vUv*2.1+vec2(0.3,-clock*0.24)).b;
           float warp=r+(n3-0.5)*0.28;
           float edge=1.-smoothstep(0.18,0.92,warp);
           float core=smoothstep(0.52,0.02,r)*0.68;
-          float lace=smoothstep(0.24,0.74,n1*0.48+n2*0.38+n3*0.28+core);
-          float alpha=edge*lace*0.80;
-          vec3 col=mix(vec3(0.66,0.88,0.88),vec3(0.99,1.0,1.0),smoothstep(0.28,0.90,lace+core*0.4));
-          gl_FragColor=vec4(col*(0.20+0.80*day),alpha);
+          float lace=smoothstep(0.24-uSurge*0.08,0.72,n1*0.48+n2*0.38+n3*0.28+core);
+          float alpha=edge*lace*(0.72+uSurge*0.20);
+          vec3 col=mix(vec3(0.70,0.90,0.90),vec3(0.99,1.0,1.0),smoothstep(0.26,0.88,lace+core*0.4));
+          col=mix(col,vec3(0.90,0.87,0.76),uSurge*0.24);
+          gl_FragColor=vec4(col*(0.20+0.80*day),clamp(alpha,0.,0.92));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
@@ -1702,30 +1872,32 @@ export function buildRiver(forest,maps,soilMaps=null){
       const pg=new PlaneGeometry(w,d,1,1);
       pg.rotateX(-Math.PI/2);
       const pm=new Mesh(pg,plungeMat);
-      pm.position.set(px,y+0.09,pz);
+      pm.position.set(px,y+0.08,pz);
       pm.renderOrder=4;
       fallCurtains.add(pm);
     };
-    // Upper full-width continuous 3D cascade plunging into Lago da Mata (zero side gaps!)
-    addChute(229.2,208.8,sea+7.65,223.8,208.2,sea+5.92,10.6);
-    addPlunge(223.0,208.2,sea+6.02,13.5,10.5);
-    // Lower full-width continuous 3D spillway chute under the bridge (spans rock wall to rock wall!)
-    addChute(175.4,207.2,sea+6.14,169.4,207.4,sea+3.84,10.4);
-    addPlunge(168.8,207.4,sea+3.95,12.2,9.8);
-    // 3rd layer: ultra-fine side spray veils & glossy rock-runoff sheen so flanking rocks never look dry!
+    // 1. Real steep upper cliff waterfall bank-to-bank (u=248.5 -> 241.5, h=11.7 -> 7.8)
+    addContourChute(248.5,241.5,1.06);
+    // 2. Upper shelf cascade spanning 100% of river channel into Lago da Mata (u=229.5 -> 221.0)
+    addContourChute(229.5,221.0,1.06);
+    addPlunge(221.5,207.8,sea+6.02,13.8,10.8);
+    // 3. Lower spillway cascade spanning 100% bank-to-bank under the bridge (u=179.0 -> 170.5)
+    addContourChute(179.0,170.5,1.06);
+    addPlunge(169.5,207.3,sea+4.10,11.6,9.2);
+    // 3rd layer: ultra-fine side spray veils & glossy rock-runoff sheen
     const veilMat=new ShaderMaterial({
       transparent:true,depthWrite:false,side:DoubleSide,
-      uniforms:{clock:material.uniforms.clock,day:material.uniforms.day,grain:{value:maps?.albedo??null}},
+      uniforms:{clock:material.uniforms.uFallClock,day:material.uniforms.day,uSurge:material.uniforms.uSurge,grain:{value:maps?.albedo??null}},
       vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader:`
-        uniform float clock,day; uniform sampler2D grain; varying vec2 vUv;
+        uniform float clock,day,uSurge; uniform sampler2D grain; varying vec2 vUv;
         void main(){
-          float n1=texture2D(grain,vec2(vUv.x*3.4,vUv.y*1.2+clock*1.35)).g;
-          float n2=texture2D(grain,vec2(vUv.x*6.2,vUv.y*2.1+clock*1.95)).r;
+          float n1=texture2D(grain,vec2(vUv.x*3.4,vUv.y*1.2+clock*0.95)).g;
+          float n2=texture2D(grain,vec2(vUv.x*6.2,vUv.y*2.1+clock*1.45)).r;
           float edge=smoothstep(0.0,0.28,vUv.x)*(1.-smoothstep(0.72,1.0,vUv.x))*smoothstep(0.0,0.24,vUv.y)*smoothstep(1.0,0.72,vUv.y);
           float spec=pow(max(0.0001,n1*0.6+n2*0.4),2.4);
-          vec3 col=mix(vec3(0.72,0.90,0.92),vec3(0.98,1.0,1.0),spec);
-          gl_FragColor=vec4(col*(0.18+0.82*day),edge*(0.14+0.30*spec));
+          vec3 col=mix(vec3(0.74,0.92,0.94),vec3(0.98,1.0,1.0),spec);
+          gl_FragColor=vec4(col*(0.18+0.82*day),edge*(0.12+uSurge*0.14+0.26*spec));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
@@ -1739,12 +1911,10 @@ export function buildRiver(forest,maps,soilMaps=null){
       vm.renderOrder=5;
       fallCurtains.add(vm);
     };
-    addVeil(225.4,203.8,sea+6.85,3.2,2.2,Math.PI*0.42,0.26);
-    addVeil(225.8,213.4,sea+6.85,3.2,2.2,Math.PI*0.58,0.26);
-    addVeil(173.4,203.2,sea+4.95,2.8,2.4,Math.PI*0.46,0.28);
-    addVeil(173.6,211.6,sea+4.95,2.8,2.4,Math.PI*0.54,0.28);
-    // Glossy rock-runoff film across the central spillway sill rocks
-    addVeil(172.2,207.4,sea+5.05,5.6,3.2,Math.PI*0.5,1.02);
+    addVeil(225.4,203.8,sea+7.05,2.8,1.8,Math.PI*0.42,0.26);
+    addVeil(225.8,213.4,sea+7.05,2.8,1.8,Math.PI*0.58,0.26);
+    addVeil(173.4,203.2,sea+4.45,2.6,1.8,Math.PI*0.46,0.28);
+    addVeil(173.6,211.6,sea+4.45,2.6,1.8,Math.PI*0.54,0.28);
     root.add(fallCurtains);
   }
   // Balanced glistening spray droplets + soft billowing waterfall vapor mist!
@@ -1961,6 +2131,214 @@ export function buildRiver(forest,maps,soilMaps=null){
   bugs.name='Ilha Velha · Fauna Cachoeira';
   root.add(bugs);
 
+  // === FASE 3 WATER: Floating dry leaves & small twigs drifting downstream all the way into the mangrove! ===
+  const riverFloatRows=rows.filter(([u])=>u>=90 && u<=248);
+  const floatDebrisCount=54;
+  const floatDebrisData=[];
+  let floatDebris=null;
+  if(riverFloatRows.length>2){
+    const flLeaf=new PlaneGeometry(0.32,0.18,1,1);
+    flLeaf.rotateX(-Math.PI/2);
+    const flMat=new MeshStandardMaterial({roughness:0.46,metalness:0.0,side:DoubleSide});
+    floatDebris=new InstancedMesh(flLeaf,flMat,floatDebrisCount);
+    const flCol=new Color();
+    for(let i=0;i<floatDebrisCount;i++){
+      const isTwig=i%4===0;
+      floatDebrisData.push({
+        phase:randomAt(i,1,1601),
+        across:(randomAt(i,2,1602)-0.5)*1.42,
+        speedScale:0.78+randomAt(i,3,1603)*0.48,
+        spin:randomAt(i,4,1604)*Math.PI*2,
+        spinRate:(randomAt(i,5,1605)-0.5)*1.1,
+        s:isTwig?(0.48+randomAt(i,6,1606)*0.45):(0.42+randomAt(i,6,1606)*0.48),
+        twig:isTwig,
+      });
+      flCol.setHex(isTwig?(i%8===0?0x3e2c1b:0x523b26):(i%3===0?0x9e6f28:i%2?0x7d4f22:0x8c732a));
+      floatDebris.setColorAt(i,flCol);
+    }
+    floatDebris.frustumCulled=false;
+    floatDebris.name='Ilha Velha · Folhas Flutuantes Rio';
+    root.add(floatDebris);
+  }
+  const flObj=new Object3D();
+  let flTravel=0;
+
+  // === Sculpted 3D billowing whitewater foam cushions (ONLY at waterfall plunge feet & real mid-stream boulders!) ===
+  let foam3DMesh=null;
+  const foam3DUniforms={
+    clock:material.uniforms.uFlowClock,
+    day:material.uniforms.day,
+    uSurge:material.uniforms.uSurge,
+    uFloodY:material.uniforms.uFloodY,
+    uFlowDir:{value:riverDownDir},
+    uSunDir:material.uniforms.uSunDir,
+    grain:{value:maps?.albedo??null},
+  };
+  {
+    const foamSites=[];
+    const nearestRowH=u=>rows.reduce((b,r)=>Math.abs(r[0]-u)<Math.abs(b[0]-u)?r:b,rows[0])[4];
+    // 1. Upper waterfall plunge + lush billowing 3D foam mounds spreading into the slow basin (u=211.0..225.4)
+    for(let i=0;i<44;i++){
+      const u=211.0+Math.pow(randomAt(i,1,1701),1.10)*14.4;
+      const v=201.4+randomAt(i,2,1702)*14.2;
+      const [wx,wz]=toW(u,v);
+      const nearFall=u>219.5?1.45:(u>214.5?1.15:0.88);
+      const sx=(1.25+randomAt(i,3,1703)*1.95)*(u>217?1.12:0.98);
+      const sy=(0.34+randomAt(i,4,1704)*0.42)*nearFall;
+      const sz=(1.15+randomAt(i,5,1705)*1.80)*(u>217?1.12:0.98);
+      foamSites.push([wx,sea+nearestRowH(u),wz,sx,sy,sz,randomAt(i,6,1706)*Math.PI*2,i*1.9]);
+    }
+    // 2. Lower spillway plunge + billowing 3D foam mounds into the slower bridge eddy pool (u=158.0..173.4)
+    for(let i=0;i<38;i++){
+      const u=158.0+Math.pow(randomAt(i,1,1711),1.08)*15.4;
+      const v=202.2+randomAt(i,2,1712)*10.4;
+      const [wx,wz]=toW(u,v);
+      const nearFall=u>168.0?1.38:(u>163.0?1.12:0.86);
+      const sx=1.10+randomAt(i,3,1713)*1.70;
+      const sy=(0.30+randomAt(i,4,1714)*0.36)*nearFall;
+      const sz=1.00+randomAt(i,5,1715)*1.55;
+      foamSites.push([wx,sea+nearestRowH(u),wz,sx,sy,sz,randomAt(i,6,1716)*Math.PI*2,60+i*1.7]);
+    }
+    // 3. Rock-anchored 3D impact foam hugging ACTUAL emergent boulders (ZERO solitary open-water foam!)
+    for(let bi=0;bi<uRockMeta.length;bi++){
+      const [rx,ry,rz,bs,ang]=uRockMeta[bi];
+      const fx=Math.cos(ang), fz=Math.sin(ang);
+      // Place strictly on the upstream impact face where rushing water slams into the rock!
+      const px=rx-fx*(bs*0.86);
+      const pz=rz-fz*(bs*0.86);
+      foamSites.push([px,ry,pz,bs*0.92,0.22+bs*0.09,bs*0.82,ang,120+bi*2.3]);
+    }
+    const baseFoam=new IcosahedronGeometry(1,2).toNonIndexed();
+    const bPos=baseFoam.attributes.position;
+    const fPosArr=[], fOffArr=[], fNormArr=[], fSeedArr=[], fHArr=[], fRadArr=[];
+    const tmpN=new Vector3();
+    for(let s=0;s<foamSites.length;s++){
+      const [cx,cy,cz,sx,sy,sz,yaw,seed]=foamSites[s];
+      const cyw=Math.cos(yaw), syw=Math.sin(yaw);
+      for(let vi=0;vi<bPos.count;vi++){
+        const vx=bPos.getX(vi),vy=bPos.getY(vi),vz=bPos.getZ(vi);
+        const rad=Math.min(1.0,Math.hypot(vx,vz));
+        // Smooth rounded organic pillow (no jagged polygon spikes!)
+        const puff=1.0+0.14*Math.sin(vx*3.2+vz*2.8+seed)+0.09*Math.cos(vz*4.5-vx*3.8+seed*0.7);
+        const ly=(vy>0?vy*0.92*puff:vy*0.14)*sy;
+        const lx=vx*puff*sx, lz=vz*puff*sz;
+        const ox=lx*cyw-lz*syw, oz=lx*syw+lz*cyw;
+        tmpN.set(vx*cyw-vz*syw,Math.max(0.22,vy*1.45),vx*syw+vz*cyw).normalize();
+        fPosArr.push(cx+ox,cy+0.02+ly,cz+oz);
+        fOffArr.push(ox,ly,oz);
+        fNormArr.push(tmpN.x,tmpN.y,tmpN.z);
+        fSeedArr.push(seed);
+        fHArr.push(Math.max(0,vy));
+        fRadArr.push(rad);
+      }
+    }
+    baseFoam.dispose();
+    const mergedFoam=new BufferGeometry();
+    mergedFoam.setAttribute('position',new Float32BufferAttribute(fPosArr,3));
+    mergedFoam.setAttribute('aOffset',new Float32BufferAttribute(fOffArr,3));
+    mergedFoam.setAttribute('normal',new Float32BufferAttribute(fNormArr,3));
+    mergedFoam.setAttribute('aSeed',new Float32BufferAttribute(fSeedArr,1));
+    mergedFoam.setAttribute('aH',new Float32BufferAttribute(fHArr,1));
+    mergedFoam.setAttribute('aRadial',new Float32BufferAttribute(fRadArr,1));
+    const foamMat=new ShaderMaterial({
+      transparent:true,depthWrite:false,side:DoubleSide,
+      uniforms:foam3DUniforms,
+      vertexShader:`
+        uniform float clock,uSurge,uFloodY;
+        uniform vec2 uFlowDir;
+        attribute vec3 aOffset;
+        attribute float aSeed;
+        attribute float aH;
+        attribute float aRadial;
+        varying vec3 vN;
+        varying vec3 vW;
+        varying float vH;
+        varying float vRad;
+        varying float vRoll;
+        void main(){
+          float phase=dot(position.xz,uFlowDir)*1.15-clock*2.5+aSeed;
+          float roll=sin(phase);
+          float pulse=0.92+0.12*roll;
+          float surgeBoost=1.0+uSurge*0.52;
+          vec3 p=position;
+          p.y+=uFloodY+aOffset.y*(pulse*surgeBoost-1.0)+(0.048+uSurge*0.040)*roll*aH*(1.-aRadial*0.6);
+          p.xz+=aOffset.xz*(pulse*(1.0+uSurge*0.24)-1.0)+uFlowDir*(0.10*sin(phase-0.8)*aH);
+          vW=p;
+          vec3 nAdj=normal+vec3(-uFlowDir.x*cos(phase)*0.24,0.,-uFlowDir.y*cos(phase)*0.24)*aH;
+          vN=normalize(nAdj);
+          vH=aH;
+          vRad=aRadial;
+          vRoll=roll*0.5+0.5;
+          gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        }`,
+      fragmentShader:`
+        uniform float clock,day,uSurge;
+        uniform vec2 uFlowDir;
+        uniform vec3 uSunDir;
+        uniform sampler2D grain;
+        varying vec3 vN;
+        varying vec3 vW;
+        varying float vH;
+        varying float vRad;
+        varying float vRoll;
+        float fHash(vec2 p){
+          p=fract(p*vec2(127.1,311.7));
+          p+=dot(p,p+34.23);
+          return fract(p.x*p.y);
+        }
+        float bubbleCells(vec2 p){
+          vec2 i=floor(p), f=fract(p);
+          float md=1.0;
+          for(int y=-1;y<=1;y++){
+            for(int x=-1;x<=1;x++){
+              vec2 g=vec2(float(x),float(y));
+              vec2 o=vec2(fHash(i+g),fHash(i+g+17.3));
+              vec2 d=g+o-f;
+              md=min(md,dot(d,d));
+            }
+          }
+          return clamp(sqrt(md)*1.35,0.,1.);
+        }
+        void main(){
+          vec3 N=normalize(vN);
+          vec3 vd=normalize(cameraPosition-vW);
+          vec3 sDir=normalize(uSunDir+vec3(1e-4));
+          // Strictly aligned downstream drift matching river surface, leaves & mangrove outflow!
+          vec2 flowA=vW.xz-uFlowDir*clock*0.58;
+          vec2 flowB=vW.xz-uFlowDir*clock*0.92;
+          float n1=texture2D(grain,flowA*0.72).g;
+          float n2=texture2D(grain,mat2(0.8,-0.6,0.6,0.8)*flowB*1.55).r;
+          float cellsMacro=bubbleCells(flowA*1.75+(n1-0.5)*0.55);
+          float cellsMicro=bubbleCells(flowB*4.35+(n2-0.5)*0.35);
+          float web=smoothstep(0.28,0.88,cellsMacro*0.60+cellsMicro*0.40);
+          // Organic radial edge warp + smooth feather so billowing 3D mounds have ZERO polygon edges!
+          float warpR=vRad+(n1-0.5)*0.22+(n2-0.5)*0.12;
+          float radialFade=1.-smoothstep(0.34,0.96,warpR);
+          float body=smoothstep(0.10,0.68,n1*0.46+n2*0.36+vH*0.40+vRoll*0.16);
+          float foamMask=clamp(max(body*0.78,web*smoothstep(0.06,0.58,vH+0.14)),0.,1.);
+          float ndl=dot(N,sDir)*0.5+0.5;
+          float domeAO=0.70+0.34*clamp(vH*1.12+0.18,0.,1.);
+          float cellDepth=0.74+0.30*web;
+          vec3 aquaShadow=mix(vec3(0.46,0.72,0.74),vec3(0.62,0.66,0.56),uSurge*0.42);
+          vec3 brightCrest=mix(vec3(0.95,0.99,1.0),vec3(0.94,0.91,0.82),uSurge*0.26);
+          vec3 col=mix(aquaShadow,brightCrest,smoothstep(0.18,0.86,ndl*0.60+vH*0.46+web*0.28))*domeAO*cellDepth;
+          float sparkle=pow(max(0.0001,dot(N,normalize(sDir+vd))),32.0)*smoothstep(0.55,0.95,cellsMicro);
+          col+=vec3(1.0,0.98,0.92)*sparkle*0.44*(1.-uSurge*0.45);
+          float fres=pow(max(0.0001,abs(dot(N,vd))),0.85);
+          float alpha=radialFade*fres*foamMask*smoothstep(0.04,0.28,vH+0.08)*(0.76+uSurge*0.18);
+          if(alpha<0.01)discard;
+          gl_FragColor=vec4(col*(0.24+0.76*day),clamp(alpha,0.,0.93));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    });
+    foam3DMesh=new Mesh(mergedFoam,foamMat);
+    foam3DMesh.frustumCulled=false;
+    foam3DMesh.renderOrder=5;
+    foam3DMesh.name='Ilha Velha · Espuma 3D Cachoeira';
+    root.add(foam3DMesh);
+  }
+
   root.collider=waterfallStructures(forest,maps,root,soilMaps);
   const [upFallX,upFallZ]=toW(224.0,208.2);
   const [loFallX,loFallZ]=toW(169.8,207.4);
@@ -1972,22 +2350,93 @@ export function buildRiver(forest,maps,soilMaps=null){
   const [poolCX,poolCZ]=toW(200,208);
   const [mouthCX,mouthCZ]=toW(118,195);
   const [bridgeCX,bridgeCZ]=toW(165,207);
+  root.userData.bindMgRoots=u=>{
+    if(u && material.uniforms.uMgRoots!==u)material.uniforms.uMgRoots=u;
+  };
+  root.userData.surge=0;
+  let lastTickTime=null;
+  let flowPhase=0, fallPhase=0, gustPhase=0;
   root.audioWeights=eye=>{
     const dUp=Math.hypot(eye.x-upFallX,eye.z-upFallZ,eye.y-(sea+6.8));
     const dLo=Math.hypot(eye.x-loFallX,eye.z-loFallZ,eye.y-(sea+4.6));
     const dBr=Math.hypot(eye.x-bridgeCX,eye.z-bridgeCZ,eye.y-(sea+5.2));
     const dLk=Math.hypot(eye.x-poolCX,eye.z-poolCZ);
-    const waterfall=Math.min(1,Math.max(0,1-Math.min(dUp,dLo)/36));
-    const rapids=Math.min(1,Math.max(0,1-dBr/28));
+    const stormVol=1.0+root.userData.surge*0.65;
+    const waterfall=Math.min(1.85,Math.max(0,1-Math.min(dUp,dLo)/36)*stormVol);
+    const rapids=Math.min(1.85,Math.max(0,1-dBr/28)*stormVol);
     const lake=Math.min(1,Math.max(0,1-(dLk-18)/42));
     return {waterfall,rapids,lake};
   };
-  root.tick=(time,daylight,eye)=>{
+  root.tick=(time,daylight,eye,rain=0,gust=0,climateUniforms=null)=>{
+    // Smooth flood inertia ("cabeça d'água"): swells during heavy rain and slowly clears after!
+    const dtTick=lastTickTime===null?0.016:Math.min(0.25,Math.max(0,time-lastTickTime));
+    lastTickTime=time;
+    const prevSurge=root.userData.surge;
+    const rate=rain>prevSurge?0.35:0.12;
+    const surge=prevSurge+(rain-prevSurge)*(1-Math.exp(-dtTick*rate));
+    root.userData.surge=surge;
+    // STRICTLY MONOTONIC accumulated shader phases (eliminates flow reversal & violent speed jumps!)
+    flowPhase+=dtTick*(1.0+surge*0.52+gust*0.12);
+    fallPhase+=dtTick*(1.0+surge*0.42);
+    gustPhase+=dtTick*(1.0+gust*0.65);
+    material.uniforms.uFlowClock.value=flowPhase;
+    material.uniforms.uFallClock.value=fallPhase;
+    material.uniforms.uGustClock.value=gustPhase;
+    material.uniforms.uRain.value=rain;
+    material.uniforms.uGust.value=gust;
+    material.uniforms.uSurge.value=surge;
+    if(climateUniforms?.sun?.value)material.uniforms.uSunDir.value.copy(climateUniforms.sun.value);
+    material.uniforms.uTwilight.value=climateUniforms?.twilight?.value??0;
+    // Physically raise/lower river & Lago da Mata water level between dry spell (-0.06m) and flood (+0.42m)
+    // Applied in vertex shader scaled by (1 - mouthFade) so the river mouth NEVER detaches from the sea!
+    const floodY=-0.06+surge*0.48;
+    material.uniforms.uFloodY.value=floodY;
+    surface.position.y=0;
+    fallCurtains.position.y=floodY;
+    // Advance floating dry leaves & twigs smoothly downstream (gentle natural speed increase in rain!)
+    flTravel+=dtTick*(0.0085+surge*0.0055+gust*0.0018);
     // Two-sector LOD: never render waterfall curtains, fish, bugs, or upper palms when player is down in the mangrove!
     const distPool=Math.hypot(eye.x-poolCX,eye.z-poolCZ);
     const distMouth=Math.hypot(eye.x-mouthCX,eye.z-mouthCZ);
     const nearPool=distPool<195 && eye.y<200;
     const nearRiver=nearPool || distMouth<185;
+    if(foam3DMesh)foam3DMesh.visible=nearPool;
+    if(floatDebris){
+      floatDebris.visible=nearRiver;
+      if(nearRiver){
+        const rLen=riverFloatRows.length-1;
+        for(let i=0;i<floatDebrisCount;i++){
+          const fd=floatDebrisData[i];
+          // Continuous linear interpolation between river rows -> silky 60fps downstream glide (zero stepping!)
+          const t=(fd.phase+flTravel*fd.speedScale)%1.0;
+          const posF=t*rLen;
+          const i0=Math.min(rLen-1,Math.floor(posF));
+          const frac=posF-i0;
+          const a=riverFloatRows[i0], b=riverFloatRows[i0+1];
+          const ru=a[0]+(b[0]-a[0])*frac;
+          const rv=a[1]+(b[1]-a[1])*frac;
+          const rnx=a[2]+(b[2]-a[2])*frac;
+          const rnz=a[3]+(b[3]-a[3])*frac;
+          const rh=a[4]+(b[4]-a[4])*frac;
+          const rr=a[5]+(b[5]-a[5])*frac;
+          const mFade=ru<98?Math.min(1,Math.max(0,(98-ru)/16)):0;
+          const [rx,rz]=toW(ru,rv);
+          const dx=rnz*F.x-rnx*F.z,dz=rnz*F.z+rnx*F.x;
+          const lat=fd.across*rr*0.76;
+          const wx=rx+dx*lat, wz=rz+dz*lat;
+          const wAmp=0.032+rain*0.062+surge*0.048+gust*0.028;
+          const bob=(Math.sin(wx*0.36+wz*0.28-flowPhase*1.65)*0.5+Math.cos(wx*0.72-wz*0.55+flowPhase*2.45)*0.25)*wAmp*(1-mFade);
+          const [bx,bz]=toW(b[0],b[1]), [ax,az]=toW(a[0],a[1]);
+          const heading=Math.atan2(bx-ax,bz-az);
+          flObj.position.set(wx,sea+rh+floodY*(1-mFade)+bob+0.042,wz);
+          flObj.rotation.set(Math.sin(time*2.2+fd.spin)*0.06,heading+fd.spin+time*fd.spinRate*(0.35+surge*0.8),Math.cos(time*1.9+fd.spin)*0.06);
+          flObj.scale.set(fd.twig?fd.s*2.1:fd.s,1,fd.twig?fd.s*0.26:fd.s*0.92);
+          flObj.updateMatrix();
+          floatDebris.setMatrixAt(i,flObj.matrix);
+        }
+        floatDebris.instanceMatrix.needsUpdate=true;
+      }
+    }
     plume.visible=nearPool && (mist.boundingSphere ? mist.boundingSphere.distanceToPoint(eye)<215 : true);
     foliage.visible=broms.visible=nearRiver;
     if(pebbles)pebbles.visible=nearRiver;
@@ -2003,8 +2452,8 @@ export function buildRiver(forest,maps,soilMaps=null){
     if(boulderBroms)boulderBroms.visible=nearPool;
     if(submergedDebris)submergedDebris.visible=nearPool;
     if(waterfallBubbles)waterfallBubbles.visible=nearPool;
-    godRays.visible=nearPool && daylight>0.30;
-    if(rainbowMesh)rainbowMesh.visible=nearPool && daylight>0.50;
+    godRays.visible=nearPool && daylight>0.30 && rain<0.45;
+    if(rainbowMesh)rainbowMesh.visible=nearPool && daylight>0.50 && rain<0.35;
     if(droplets)droplets.visible=nearPool;
     fallCurtains.visible=nearPool;
     lakeFish.visible=nearPool;

@@ -264,6 +264,7 @@ export class ProceduralSeabed {
     }
     // Only underwater views need all nine tiles. Keep resident neighbours
     // when turning away and defer distant builds until the player approaches.
+    // Skip building heavy seabed chunks mid-frame during fast high flight spikes!
     if(this.pending.length){
       const eye=camera.position;
       let index=0;
@@ -274,7 +275,9 @@ export class ProceduralSeabed {
           return dx*dx+dz*dz<18*18;
         });
       }
-      if(index>=0)this.build(...this.pending.splice(index,1)[0]);
+      if(index>=0 && (immersed || eye.y-this.underwater.ocean.seaLevel<14)){
+        this.build(...this.pending.splice(index,1)[0]);
+      }
     }
     if (!this.group.visible) return null;
     if(camera.isPerspectiveCamera){

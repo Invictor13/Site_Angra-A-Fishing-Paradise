@@ -44,7 +44,7 @@ export class FishingJournal {
     this.backpackPanel = el('backpack-modal');
     this.chartPanel = el('chart-modal');
     this.page='species';
-    this.bagTab='inventory';
+    this.bagTab='gear';
     this.viewer=new Specimen(el('model-view'),models,getReefMaps);
     this.gearUi=new BackpackGearUI(this);
     this.skillsUi=new SkillsUI(this);
@@ -58,10 +58,29 @@ export class FishingJournal {
     for(const btn of this.panel.querySelectorAll('[data-page]')){
       btn.onclick=()=>{this.page=btn.dataset.page;this.render();};
     }
+    for(const btn of this.backpackPanel.querySelectorAll('[data-page]')){
+      btn.onclick=()=>{this.page=btn.dataset.page;this.render();};
+    }
     for(const f of species)el('specimen').add(new Option(f.name,f.id));
     el('specimen').onchange=()=>this.specimen();
     for(const btn of this.backpackPanel.querySelectorAll('[data-bag-tab]')){
       btn.onclick=()=>{this.bagTab=btn.dataset.bagTab;this.renderBackpack();};
+    }
+    // Unified full-screen RPG Hub hosts Enciclopédia & Mapa panes seamlessly!
+    const dexHost=el('bag-encyclopedia');
+    if(dexHost && this.panel){
+      const logNav=el('log-nav');
+      if(logNav)dexHost.append(logNav);
+      for(const sheet of [...this.panel.querySelectorAll('[data-sheet]')])dexHost.append(sheet);
+    }
+    const mapHost=el('bag-map');
+    if(mapHost && this.chartPanel){
+      const tabs=this.chartPanel.querySelector('.chart-tabs');
+      const worldMap=el('world-map');
+      const localChart=el('chart');
+      if(tabs)mapHost.append(tabs);
+      if(worldMap)mapHost.append(worldMap);
+      if(localChart)mapHost.append(localChart);
     }
     this.status='Progresso local';
     this.close = el('journal-close');
@@ -130,7 +149,10 @@ export class FishingJournal {
       this.dive.capacity=attrs.airCapacity;
       this.dive.strength=attrs.lightStrength;
       this.dive.efficiency=attrs.airEfficiency;
+      this.dive.snorkelTier=attrs.snorkelTier??0;
+      this.dive.maskClarity=attrs.maskClarity??0;
     }
+    if(this.gearVisuals)this.gearVisuals.apply(this.records.equipment);
     if(this.player)this.player.finSpeed=attrs.finSpeed;
     if(this.boat){
       this.boat.mods={
@@ -152,6 +174,14 @@ export class FishingJournal {
         climateAffinity:attrs.climateAffinity,
       };
     }
+  }
+
+  unlockQuest(id){
+    this.records.quests??={};
+    if(this.records.quests[id])return false;
+    this.records.quests[id]=true;
+    this.save();
+    return true;
   }
 
   discover(site) {
@@ -241,6 +271,8 @@ export class FishingJournal {
     el('xp').textContent=stats.xp+' XP · '+(30-stats.xp%30)+' para subir';
     el('save-state').textContent=this.status;
     for(const btn of this.panel.querySelectorAll('[data-page]'))btn.setAttribute('aria-pressed',String(btn.dataset.page===this.page));
+    for(const sheet of this.backpackPanel.querySelectorAll('[data-sheet]'))sheet.hidden=sheet.id!==this.page;
+    for(const btn of this.backpackPanel.querySelectorAll('[data-page]'))btn.setAttribute('aria-pressed',String(btn.dataset.page===this.page));
     for(const sheet of this.panel.querySelectorAll('[data-sheet]'))sheet.hidden=sheet.id!==this.page;
     if(this.page==='species'){
       el('catalog').textContent=stats.known+' / '+species.length+' capturadas';
@@ -294,14 +326,27 @@ export class FishingJournal {
     const invPane=el('bag-inventory');
     const gearPane=el('bag-gear');
     const skillsPane=el('bag-skills');
+    const dexPane=el('bag-encyclopedia');
+    const mapPane=el('bag-map');
+    const qPane=el('bag-quests');
     if(invPane)invPane.hidden=this.bagTab!=='inventory';
     if(gearPane)gearPane.hidden=this.bagTab!=='gear';
     if(skillsPane)skillsPane.hidden=this.bagTab!=='skills';
+    if(dexPane)dexPane.hidden=this.bagTab!=='encyclopedia';
+    if(mapPane)mapPane.hidden=this.bagTab!=='map';
+    if(qPane)qPane.hidden=this.bagTab!=='quests';
+    const lvlEl=el('rpg-hub-lvl');
+    const xpFill=el('rpg-hub-xp-fill');
+    const xpText=el('rpg-hub-xp-text');
+    if(lvlEl)lvlEl.textContent=String(stats.level);
+    if(xpFill)xpFill.style.width=`${Math.round((stats.xp%30)/30*100)}%`;
+    if(xpText)xpText.textContent=`XP: ${stats.xp%30} / 30`;
     const kept=this.keptCount();
     el('stock-title').textContent='Viveiro · '+kept+(kept===1?' peixe guardado':' peixes guardados');
     el('stock-hint').textContent=stats.catches+' capturas no total · Soltar preserva recordes e XP';
     el('backpack-title').textContent=this.trading?'Venda do Pescador':'Mochila';
-    this.backpackPanel.querySelector('header small').textContent=this.trading?'ANGRA · ILHA VELHA':'ANGRA';
+    const subTag=this.backpackPanel.querySelector('header small.sr-only');
+    if(subTag)subTag.textContent=this.trading?'ANGRA · ILHA VELHA':'ANGRA';
     if(this.trading)el('stock-hint').textContent=stats.canSell
       ?'5 peixes por 1 ponto de habilidade · '+stats.sold%5+'/5 · '+stats.available+' pontos disponíveis na mochila (B)'
       :'Todos os pontos de habilidade já foram alcançados.';
@@ -347,30 +392,97 @@ export class FishingJournal {
     }
     if(this.bagTab==='gear')this.gearUi?.render();
     if(this.bagTab==='skills')this.skillsUi?.render();
+    if(this.bagTab==='encyclopedia')this.render();
+    if(this.bagTab==='map'){
+      this.chart??=new DiveChart();
+      this.chart.travel=this.travel;
+      this.chart.river=this.river;
+      this.chart.open(this.camera,this.records);
+    }
+    if(this.bagTab==='quests')this.renderQuestsHub();
+  }
+
+  renderQuestsHub(){
+    const host=el('bag-quests');
+    if(!host)return;
+    const snap=this.questProvider?.();
+    if(!snap){
+      host.innerHTML='<div class="rpg-qhub-empty"><h3>Diário de Missões</h3><p>Inicie o modo história para acompanhar suas missões e moradores de Vila Velha.</p></div>';
+      return;
+    }
+    const pct=Math.round((snap.doneCount/Math.max(1,snap.totalCount))*100);
+    const stepsHtml=snap.allSteps.map((txt,i)=>{
+      const done=i<snap.stage,cur=i===snap.stage;
+      return `<li class="qhub-step${done?' is-done':cur?' is-cur':''}" title="${txt}">${done?'✓':'◆'} ${snap.shortSteps[i]}</li>`;
+    }).join('');
+    const cardsHtml=snap.stage>=7
+      ? snap.villagers.map(v=>{
+        const pill=['Nova','Ativa','Entregar','Feita'][v.status]??'Nova';
+        const pillCls=v.status===3?' is-done':v.status===2?' is-ready':'';
+        return `<article class="qhub-card${snap.tracked===v.id?' is-tracked':''}${v.status===3?' is-done':''}">
+          <div class="qhub-card-head">
+            <span class="qhub-avatar" style="background:${v.color}">${v.name.split(' ').pop()[0]}</span>
+            <div><strong>${v.name}</strong><small>${v.title}</small></div>
+            <span class="qhub-pill${pillCls}">${pill}</span>
+          </div>
+          <p>${v.desc}</p>
+          <div class="qhub-card-foot">
+            <span class="qhub-reward">★ ${v.reward}</span>
+            ${v.status<3?`<button type="button" data-track="${v.id}">${snap.tracked===v.id?'✓ Ativa':'Rastrear'}</button>`:''}
+          </div>
+        </article>`;
+      }).join('')
+      : '<p class="qhub-locked">Chegue à Ilha Velha para conhecer Dona Zefa, Seu Firmino, Dona Lourdes e Marina.</p>';
+    host.innerHTML=`
+      <div class="qhub-grid">
+        <div class="qhub-col">
+          <div class="qhub-section-head"><span>HISTÓRIA PRINCIPAL</span><strong>${snap.doneCount} / ${snap.totalCount} concluídas</strong></div>
+          <div class="qhub-prog"><i style="width:${pct}%"></i></div>
+          <div class="qhub-hero-card">
+            <small>${snap.stage>=8?'VILA VELHA':'ETAPA '+(snap.stage+1)+' DE 8'}</small>
+            <h3>${snap.objective}</h3>
+          </div>
+          <ul class="qhub-steps">${stepsHtml}</ul>
+        </div>
+        <div class="qhub-col">
+          <div class="qhub-section-head"><span>SOCIAL · MORADORES DE VILA VELHA</span><small>4 habitantes</small></div>
+          <div class="qhub-villagers">${cardsHtml}</div>
+        </div>
+      </div>`;
+    for(const btn of host.querySelectorAll('[data-track]')){
+      btn.onclick=()=>{this.onTrackQuest?.(btn.dataset.track);this.renderQuestsHub();};
+    }
   }
 
   show(camera){
     this.camera=camera;
-    this.panel.showModal();
-    this.render();
-    this.close.focus();
+    this.bagTab='encyclopedia';
+    if(!this.backpackPanel.open)this.backpackPanel.showModal();
+    this.renderBackpack();
+    this.backpackClose?.focus();
+  }
+
+  showQuests(camera){
+    this.camera=camera;
+    this.bagTab='quests';
+    if(!this.backpackPanel.open)this.backpackPanel.showModal();
+    this.renderBackpack();
+    this.backpackClose?.focus();
   }
 
   showBackpack(camera,trading=false){
     this.trading=trading;
     this.camera=camera;
-    this.backpackPanel.showModal();
+    if(!this.backpackPanel.open)this.backpackPanel.showModal();
     this.renderBackpack();
     this.backpackClose?.focus();
   }
 
   showChart(camera){
     this.camera=camera;
-    this.chart??=new DiveChart();
-    this.chart.travel=this.travel;
-    this.chart.river=this.river;
-    this.chartPanel.showModal();
-    this.chart.open(camera,this.records);
-    this.chartClose?.focus();
+    this.bagTab='map';
+    if(!this.backpackPanel.open)this.backpackPanel.showModal();
+    this.renderBackpack();
+    this.backpackClose?.focus();
   }
 }

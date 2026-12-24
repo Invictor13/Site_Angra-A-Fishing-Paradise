@@ -122,6 +122,14 @@ export function buildVillage(forest,photos){
   const timber=0xd5a373,white=0xfff6da;
   const rooms=[];
   const counter=new Vector3(),look=new Vector3(),toward=new Vector3();
+  const doorSpecs=[],inspectSpecs=[],interiorLanterns=[];
+  function makeCanvasTex(w,h,draw){
+    if(typeof document==='undefined')return null;
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    const ctx=c.getContext('2d');if(!ctx)return null;
+    draw(ctx,w,h);
+    const t=new CanvasTexture(c);t.colorSpace=SRGBColorSpace;return t;
+  }
   function streetVAt(u){
     let i=1;
     while(i<street.length-1 && u>street[i][0])i++;
@@ -232,13 +240,44 @@ export function buildVillage(forest,photos){
         block('wood',side*2.35,.25,i*1.3-3.4,2.7,.48,.48,timber);
         box('wood',u+side*2.35,base+.68,v+i*1.3-3.59,2.7,.43,.085,timber);
       }
+      // Red velvet aisle runner leading to the altar
+      box('paint',u,base+.022,v+.3,1.55,.02,9.8,0x8f2924);
+      box('paint',u-.68,base+.026,v+.3,.10,.02,9.8,0xd9b35a);
+      box('paint',u+.68,base+.026,v+.3,.10,.02,9.8,0xd9b35a);
+      // Altar with white linen cloth, golden candlesticks, brass chalice & flowers
       block('plaster',0,.54,4,3.2,1.06,.9,white);
+      box('plaster',u,base+1.09,v+4,3.26,.06,.96,0xfbf7ec);
+      box('paint',u,base+.86,v+3.53,3.22,.46,.04,0xd9b35a);
+      for(const cx of [-1.25,1.25]){
+        box('paint',u+cx,base+1.26,v+4.05,.12,.32,.12,0xd9b35a);
+        box('plaster',u+cx,base+1.52,v+4.05,.07,.24,.07,0xfff3d1);
+        box('lamp',u+cx,base+1.69,v+4.05,.06,.11,.06,0xffd670);
+      }
+      box('paint',u,base+1.22,v+3.95,.18,.26,.18,0xe6be5c); // chalice
+      box('paint',u-.68,base+1.22,v+4.1,.22,.28,.22,0xc86a46);
+      box('paint',u-.68,base+1.44,v+4.1,.30,.22,.30,0x437c3b);
+      box('paint',u+.68,base+1.22,v+4.1,.22,.28,.22,0xc86a46);
+      box('paint',u+.68,base+1.44,v+4.1,.30,.22,.30,0x437c3b);
       box('wood',u,base+3.28,v+5.65,.25,3.6,.13,timber);
       box('wood',u,base+4,v+5.65,2,.22,.13,timber);
+      interiorLanterns.push([u,base+4.65,v-.9,0.20,0.34,14],[u,base+4.65,v+2.3,0.20,0.34,14]);
+      inspectSpecs.push({
+        pos:new Vector3(u,base+1.35,-(v+3.3)).applyMatrix4(root.matrixWorld),
+        radius:3.2,
+        label:'para admirar o altar da igrejinha',
+        title:'Capela de São Pedro · Altar-mor',
+        text:'Velas de cera acesas e flores da mata velam pelos pescadores de Vila Velha. O madeiramento de ipê ainda cheira a maresia.',
+      });
     }else if(u===404){
       counter.set(u,base+1.02,-v-.28).applyMatrix4(root.matrixWorld);
+      // Warm woven mat behind the doorway & counter
+      box('paint',u,base+.022,v-1.2,2.8,.02,1.9,0xb85239);
+      box('paint',u,base+.026,v-1.2,2.2,.02,1.3,0xe3be6b);
       block('wood',0,.52,.67,4.1,1,.78,timber);
       box('paint',u,base+1.06,v+.67,4.28,.09,.92,0xb98954);
+      // Brass scale & ledger on counter
+      box('paint',u-1.15,base+1.14,v+.65,.34,.08,.34,0xc8a449);
+      box('paint',u+1.1,base+1.14,v+.65,.38,.06,.28,0x3a645a);
       for(let i=0;i<3;i++){
         const y=.54+i*.72;
         box('wood',u,base+y,v+2.76,5.75,.095,.54,timber);
@@ -247,14 +286,137 @@ export function buildVillage(forest,photos){
           box('paint',u-2.52+j*.42,base+y+.21,v+2.76,.29,.32,.34,tint);
         }
       }
+      // Sacks of manioc flour (farinha) & barrels
+      for(const [sx,sz,sc] of [[-2.55,-1.1,0xe6d6b5],[-2.1,-1.55,0xdcc9a4],[2.55,1.5,0xe6d6b5]]){
+        box('paint',u+sx,base+.28,v+sz,.52,.56,.44,sc);
+        box('paint',u+sx,base+.52,v+sz,.42,.08,.34,0x9b6d43);
+      }
       for(const side of [-1,1])block('wood',side*2.85,.36,-.6,.84,.7,1.19,timber);
+      interiorLanterns.push([u,base+2.42,v-.2,0.16,0.26,12]);
+      inspectSpecs.push({
+        pos:new Vector3(u-2.3,base+1.2,-(v-1.2)).applyMatrix4(root.matrixWorld),
+        radius:2.4,
+        label:'para ver os mantimentos da venda',
+        title:'Venda do Pescador',
+        text:'Sacos de farinha de mandioca, café torrado, sal grosso e vidros de conserva de pimenta aguardam os barcos da baía.',
+      });
     }else{
+      // Cozy uniquely-themed interiors for ALL 7 other walk-in colonial houses!
       const side=u%4===0?1:-1;
+      const rugPal={
+        390:[0x2c6678,0xe6cb8a],418:[0x7e5a38,0xd9b88c],432:[0xb84c35,0xf1cf80],
+        465:[0x3f7b58,0xe8d5a8],487:[0x2f6c78,0xd9a05b],408:[0xb56442,0xf0d8a8],386:[0x8c5b40,0xe5cfa2],
+      }[u] || [0x9e4c36,0xe8c980];
+      const quiltPal={
+        390:0x3f889e,418:0x4b7f5a,432:0xc96444,465:0xd6a446,487:0x3b7a72,408:0xb5593c,386:0x886490,
+      }[u] || color;
+      // Floor rug in the center living zone (clear of doorway!)
+      box('paint',u+side*.85,base+.022,v-.05,2.45,.02,1.95,rugPal[0]);
+      box('paint',u+side*.85,base+.026,v-.05,1.88,.02,1.38,rugPal[1]);
+      // Dining/work table + two stools + clay tableware
       block('wood',side*1.71,.4,.14,1.6,.79,.95,timber);
       block('wood',side*1.71,.24,-.86,1.42,.46,.4,timber);
+      box('wood',u+side*1.71,base+.46,v+.92,1.26,.08,.36,0x8b623f);
+      box('paint',u+side*1.38,base+.86,v+.12,.28,.11,.28,0xe8dcc2); // clay plate
+      box('paint',u+side*1.92,base+.92,v+.08,.18,.22,.18,0xbe6342); // terracotta jug
+      box('lamp',u+side*1.68,base+.96,v+.35,.08,.14,.08,0xffcf6e); // table candle
+      // Bed with solid frame, mattress, colorful quilt & two plump pillows
       block('wood',-side*2.52,.27,1.13,1.55,.54,2.33,timber);
-      box('paint',u-side*2.52,base+.61,v+1.13,1.52,.16,2.3,color);
-      box('plaster',u-side*2.52,base+.74,v+1.95,1.21,.16,.48,white);
+      box('wood',u-side*2.52,base+.72,v+2.24,1.58,.78,.10,0x6e4729); // headboard
+      box('paint',u-side*2.52,base+.61,v+1.13,1.52,.16,2.3,0xf2e8d4);
+      box('paint',u-side*2.52,base+.65,v+.82,1.54,.16,1.55,quiltPal);
+      for(const px of [-.34,.34])box('plaster',u-side*2.52+px,base+.76,v+1.95,.54,.16,.44,white);
+      // Tall wooden dresser / bookshelf against the back wall
+      block('wood',side*2.15,.98,2.72,1.65,1.94,.52,0x7e5434);
+      for(let s=0;s<3;s++){
+        const sy=base+.52+s*.52;
+        for(let b=0;b<5;b++){
+          const bx=u+side*2.15-.58+b*.28;
+          box('paint',bx,sy,v+2.42,.18,.34,.28,[0xc45a3a,0x3c7d6e,0xe0b254,0x496d8c,0xeee0c2][(s+b)%5]);
+        }
+      }
+      // Corner terracotta potted plant (clear of doorway!)
+      box('paint',u+side*3.05,base+.22,v-2.45,.38,.42,.38,0xb85b3b);
+      box('paint',u+side*3.05,base+.58,v-2.45,.46,.36,.46,0x3b7838);
+      // Curtain drapes framing the two interior front windows
+      for(const sx of [-1,1]){
+        const wx=u+sx*w*.32;
+        box('paint',wx-.46,base+1.68,v-d/2+.26,.18,1.52,.06,quiltPal);
+        box('paint',wx+.46,base+1.68,v-d/2+.26,.18,1.52,.06,quiltPal);
+      }
+      // Framed wall painting opposite the bed
+      box('wood',u,base+1.78,v+d/2-.24,1.25,.88,.06,0x5f3d23);
+      box('paint',u,base+1.78,v+d/2-.27,1.08,.72,.04,u===487?0x2e6f84:0x4a8268);
+      box('paint',u,base+1.64,v+d/2-.29,1.08,.24,.04,0xe0bd78);
+      interiorLanterns.push([u,base+2.42,v+.15,0.15,0.24,11]);
+
+      // Unique signature furniture & interactive story object per NPC house!
+      if(u===432){
+        // Casa de Dona Zefa: wood-burning clay stove (fogão a lenha) & simmering moqueca pot!
+        block('rock',-side*2.15,.46,-1.65,1.55,.92,.85,0xb85b3b);
+        box('paint',u-side*2.15,base+.94,v-1.65,1.6,.08,.9,0x27282b);
+        box('rock',u-side*2.45,base+1.95,v-1.85,.34,2.1,.34,0x8c7b6c); // chimney flue
+        box('paint',u-side*1.95,base+1.10,v-1.62,.38,.28,.38,0x7d3a24); // clay moqueca pot
+        box('lamp',u-side*2.15,base+.45,v-1.22,.36,.22,.06,0xff8e3c); // glowing embers
+        inspectSpecs.push({
+          pos:new Vector3(u-side*2.15,base+1.15,-(v-1.65)).applyMatrix4(root.matrixWorld),
+          radius:2.5,
+          label:'para cheirar a panela no fogão',
+          title:'Casa de Dona Zefa · Fogão a Lenha',
+          text:'A panela de barro borbulha devagar com coentro, tomate e leite de coco. O cheiro de moqueca aquece a casa inteira.',
+        });
+      }else if(u===418){
+        // Oficina de Seu Firmino: carpenter workbench, mallet, wood planks & oar!
+        block('wood',-side*1.95,.46,-1.75,1.95,.88,.76,0x8c6239);
+        box('wood',u-side*1.95,base+.98,v-1.75,1.25,.08,.24,0xd9b07a); // planed plank
+        box('paint',u-side*1.45,base+.96,v-1.62,.24,.10,.14,0x5a3e28); // mallet
+        box('wood',u-side*2.75,base+1.45,v-2.1,.16,1.85,.08,0xb88954); // carved oar leaning
+        inspectSpecs.push({
+          pos:new Vector3(u-side*1.95,base+1.15,-(v-1.75)).applyMatrix4(root.matrixWorld),
+          radius:2.6,
+          label:'para ver a bancada de carpintaria',
+          title:'Oficina de Seu Firmino',
+          text:'Aparas de cedro cobrem a bancada onde Firmino talha remos, bancos e tábuas novas para a ponte da lagoa.',
+        });
+      }else if(u===465){
+        // Escolinha de Dona Lourdes: green chalkboard on back wall & desk with books!
+        box('wood',u-side*0.4,base+1.82,v+d/2-.24,2.25,1.18,.08,0x6d4729);
+        box('paint',u-side*0.4,base+1.82,v+d/2-.27,2.08,1.02,.04,0x274c3e);
+        for(let l=0;l<3;l++)box('plaster',u-side*0.4-.2,base+2.06-l*.24,v+d/2-.295,1.25-l*.22,.05,.02,0xede7d5);
+        inspectSpecs.push({
+          pos:new Vector3(u-side*0.4,base+1.6,-(v+d/2-.8)).applyMatrix4(root.matrixWorld),
+          radius:3.0,
+          label:'para ler a lousa de Dona Lourdes',
+          title:'Casa-Escola de Dona Lourdes',
+          text:'Escrito a giz: "Vila Velha guarda as histórias de quem escuta o rio, respeita o mangue e volta sempre para casa."',
+        });
+      }else if(u===390){
+        // Casa Azul (com chaminé): stone fireplace & warm hearth embers
+        block('rock',-side*2.1,.95,-1.25,1.25,1.9,.75,0xc6baa3);
+        box('paint',u-side*2.1,base+.45,v-1.25,.66,.58,.78,0x241d19);
+        box('lamp',u-side*2.1,base+.34,v-1.2,.44,.22,.12,0xff8e3c);
+        inspectSpecs.push({
+          pos:new Vector3(u-side*2.1,base+1.1,-(v-1.25)).applyMatrix4(root.matrixWorld),
+          radius:2.5,
+          label:'para aquecer-se na lareira',
+          title:'Casa Azul da Ponta',
+          text:'Uma brasa baixa de pau-brasil seca as roupas salgadas depois de uma madrugada no mar.',
+        });
+      }else{
+        const names={
+          487:['Casa Verde-Mar','Redes limpas, bóias de cortiça e cartas antigas das ilhas de Angra repousam sobre a mesa.'],
+          408:['Casa Terracota','Jarras de barro moldadas à mão secam perto da janela aberta para a brisa da serra.'],
+          386:['Casa da Areia','Cestos de taquara trançada e fios de algodão cru se acumulam ao lado do tear da família.'],
+        };
+        const [title,text]=names[u] || ['Casa Caiçara','Uma morada simples e acolhedora com cheiro de madeira e sal.'];
+        inspectSpecs.push({
+          pos:new Vector3(u+side*1.71,base+1.1,-(v+.14)).applyMatrix4(root.matrixWorld),
+          radius:2.4,
+          label:'para observar o interior',
+          title,
+          text,
+        });
+      }
     }
   }
   function house(u,v,color,hut=false,chapel=false){
@@ -291,8 +453,14 @@ export function buildVillage(forest,photos){
       box('plaster',x,y,front-.058,width+.28,t+.28,.13,chapel?0xc8a469:white);
       box('wood',x,y,front-.14,width,t,.085,trim);
       if(x!==u){
-        // Detailed shuttered colonial window with stone sill, muntin cross & hinged open shutters
+        // Detailed shuttered colonial window with stone sill, flower box, muntin cross & hinged open shutters
         box('rock',x,y-t*.5-.10,front-.19,width+.36,.11,.26,0xe2d8c5);
+        if(!chapel){
+          // Terracotta/wood window flower box with colorful Atlantic blossoms
+          box('wood',x,y-t*.5-.22,front-.28,width*.86,.16,.20,0x7d5033);
+          box('paint',x,y-t*.5-.11,front-.29,width*.76,.14,.16,0x3f7b3a);
+          for(const fx of [-.24,0,.24])box('paint',x+fx,y-t*.5-.02,front-.30,.12,.11,.11,x>440?0xf2b949:0xe65c44);
+        }
         box('window',x,y,front-.20,width*.78,t*.80,.05,0x29383a);
         box('wood',x,y,front-.25,.058,t*.92,.055,white);
         box('wood',x,y,front-.25,width*.92,.058,.055,white);
@@ -307,29 +475,44 @@ export function buildVillage(forest,photos){
           box('paint',x+s*(width*.5+0.08),y-t*.28,front-.18,0.06,0.08,0.04,0x272a2e);
         }
       }else{
-        // Paneled colonial door with stone threshold, raised wood panels, transom & brass handle
+        // Paneled colonial door frame for stilt huts (actual animated leaf mounted in doorSpecs!)
         box('rock',x,y-t*.5+.04,front-.22,width+.34,.10,.34,0xd9cfbc);
-        box('wood',x,y,front-.18,width*.92,t*.96,.065,trim);
-        for(const py of [-0.30,0.26]){
-          box('wood',x,y+t*py,front-.215,width*.68,t*.30,.045,0x4d3221);
-        }
-        box('paint',x+width*.30,y-.06,front-.235,0.07,0.16,0.04,0xd9b35a); // brass handle plate
-        box('paint',x+width*.30,y-.06,front-.265,0.045,0.045,0.05,0xeed07e); // brass knob
-        box('window',x,y+t*.5-.16,front-.215,width*.76,0.22,0.04,0x2c3c3e); // glass transom light
+        box('wood',x,y,front-.14,width*.94,t*.98,.045,0x6e4a2e);
+        box('window',x,y+t*.5-.16,front-.215,width*.76,0.22,0.04,0x2c3c3e);
       }
     }
     const door=chapel?3.4:2.23;
-    if(hut)opening(u,base+door/2,1.2,door);
-    else {
-      // Walk-in colonial houses & chapel: stone threshold, overhead transom & ajar wooden door leaf!
+    if(hut){
+      opening(u,base+door/2,1.2,door);
+      doorSpecs.push({
+        id:'hut-'+u,kind:'swing',u,v:front-.20,y:base+door/2,w:1.10,h:door-.06,color:trim,
+        hingeX:u-.55,hingeZ:-(front-.20),openAngle:-1.42,closedAngle:0,open:false,side:1,
+        name:u===445?'Casa da Marina':'Palafita caiçara',
+      });
+    }else {
+      // Walk-in colonial houses & chapel: stone threshold, overhead transom & interactive hinged doors!
       const openW=chapel?2.1:1.62;
       box('rock',u,base+.04,front-.16,openW+.38,.09,.48,0xd9cfbc);
       box('wood',u,base+door-.02,front-.18,openW+.24,.10,.26,trim);
-      if(!chapel){
-        // Hinged paneled door swung open inward on the left jamb (leaves doorway fully walkable!)
-        const leafW=.78;
-        box('wood',u-openW*.5+.10,base+door*.5-.02,front+.42,leafW,door-.08,.07,trim,0,0,1.22);
-        box('paint',u-openW*.5+.26,base+.96,front+.76,0.06,0.14,0.06,0xd9b35a);
+      if(chapel){
+        // Double interactive church doors starting swung wide open!
+        for(const s of [-1,1]){
+          doorSpecs.push({
+            id:'chapel-'+s,kind:'swing',u:u+s*0.52,v:front,y:base+door*.5-.02,w:1.0,h:door-.10,color:0x6d4728,
+            hingeX:u+s*(openW*.5-.02),hingeZ:-(front-.06),openAngle:s*1.28,closedAngle:0,open:true,side:-s,
+            name:'Igrejinha de São Pedro',
+          });
+        }
+      }else{
+        const houseLabels={
+          390:'Casa Azul',404:'Venda do Pescador',418:'Oficina de Firmino',432:'Casa de Dona Zefa',
+          465:'Escola de Dona Lourdes',487:'Casa Verde-Mar',408:'Casa Terracota',386:'Casa da Areia',
+        };
+        doorSpecs.push({
+          id:'house-'+u,kind:'swing',u,v:front,y:base+door*.5-.02,w:openW-.08,h:door-.08,color:trim,
+          hingeX:u-openW*.5+.04,hingeZ:-(front+.04),openAngle:1.38,closedAngle:0,open:true,side:1,
+          name:houseLabels[u]||'Casa da Vila',
+        });
       }
     }
     for(const side of [-1,1])opening(u+side*w*.32,base+(chapel?4.35:1.65),1,1.45);
@@ -380,13 +563,27 @@ export function buildVillage(forest,photos){
         }
       }
       // Rustic porch benches, covos (fish-trap cages) & hanging amber veranda lanterns.
-      if(!hut && (u===390 || u===404 || u===418 || u===432)){
+      if(!hut && (u===390 || u===404 || u===418 || u===432 || u===465 || u===487)){
         box('wood',u-1.95,base+.38,front-.42,.92,.08,.40,0xa97c50);
         for(const lx of [-.34,.34])box('wood',u-1.95+lx,base+.19,front-.42,.09,.38,.32,0x7d5837);
         box('wood',u+1.65,base+.25,porch+.22,.56,.50,.56,0xb38a57);
         if(u===390)box('wood',u+1.65,base+.72,porch+.25,.48,.42,.48,0xa57c4a);
         // Hanging colonial wrought-iron lantern right of the doorway
         porchLanterns.push([u+1.1,base+1.98,porch-.14]);
+      }else if(hut){
+        // Cozy stilt-hut veranda bench, basket & lantern!
+        box('wood',u-1.55,base+.36,front-.48,.88,.08,.36,0xa97c50);
+        box('paint',u+1.45,base+.22,front-.46,.38,.44,.38,0xb88b58);
+        porchLanterns.push([u+0.95,base+1.96,porch-.14]);
+        if(u===445){
+          inspectSpecs.push({
+            pos:new Vector3(u+1.45,base+0.9,-(front-.46)).applyMatrix4(root.matrixWorld),
+            radius:2.6,
+            label:'para ver as redes da Marina',
+            title:'Palafita da Marina',
+            text:'Varas finas de bambu, linhas bem enroladas e um balaio de iscas ficam prontos para sair com a maré da manhã.',
+          });
+        }
       }
       // Rustic clay/plaster chimney on the blue cottage (390,115) matching 02-chegada-de-barco.
       if(u===390){
@@ -1086,7 +1283,7 @@ export function buildVillage(forest,photos){
   ]){
     const lgt=new PointLight(0xffbe6a,0,dist,1.7);
     lgt.position.set(lu,height(lu,lv)+lyOff,-lv);
-    lgt.visible=false;
+    lgt.visible=true; // Always visible -> ZERO WebGL shader recompilation at dusk/range!
     lightsGroup.add(lgt);
     nightLights.push(lgt);
   }
@@ -1095,7 +1292,7 @@ export function buildVillage(forest,photos){
     if(keyName==='solid')return;
     const prev=mat.onBeforeCompile;
     const prevKey=mat.customProgramCacheKey?.bind(mat);
-    mat.customProgramCacheKey=()=>(prevKey?prevKey():keyName)+'-vvfog';
+    mat.customProgramCacheKey=()=>(prevKey?prevKey():'vvstd')+'-vvfog';
     mat.onBeforeCompile=(shader,renderer)=>{
       if(prev)prev.call(mat,shader,renderer);
       shader.uniforms.uAerialLevel={value:sea};
@@ -1119,6 +1316,90 @@ export function buildVillage(forest,photos){
   const colonialLanterns=buildColonialLanterns(lampSpecs,pierLanterns,porchLanterns,height,applyAerialFog);
   lightsGroup.add(colonialLanterns.group);
   const villageLife=addVillageLife(box,height,lightsGroup,nightLights,applyAerialFog);
+  // Build interactive hinged wooden doors (shared materials!) + instanced interior lamps + 2-light pool!
+  const interactiveDoors=[];
+  const doorGeoShared=new BoxGeometry(1,1,0.068);
+  const panelGeoShared=new BoxGeometry(0.68,0.34,0.092);
+  const knobGeoShared=new BoxGeometry(0.055,0.055,0.14);
+  const brassMat=new MeshStandardMaterial({color:0xdcb65a,metalness:0.65,roughness:0.32});
+  const panelDarkMat=new MeshStandardMaterial({color:0x422b1b,roughness:0.86,metalness:0.02});
+  const doorMatCache=new Map();
+  const getDoorMat=(hex)=>{
+    let m=doorMatCache.get(hex);
+    if(!m){
+      m=new MeshStandardMaterial({color:hex,roughness:0.78,metalness:0.04});
+      applyAerialFog(m,'door-shared');
+      doorMatCache.set(hex,m);
+    }
+    return m;
+  };
+  const doorsGroup=new Group();
+  doorsGroup.name='Portas interativas';
+  lightsGroup.add(doorsGroup);
+  const tmpDoorWorld=new Vector3();
+  for(const spec of doorSpecs){
+    const pivot=new Group();
+    pivot.position.set(spec.hingeX,spec.y,spec.hingeZ);
+    const leaf=new Mesh(doorGeoShared,getDoorMat(spec.color));
+    leaf.scale.set(spec.w,spec.h,1);
+    leaf.position.set(spec.side*spec.w*0.5,0,0);
+    leaf.castShadow=false;
+    leaf.receiveShadow=true;
+    pivot.add(leaf);
+    for(const py of [-0.27,0.24]){
+      const p=new Mesh(panelGeoShared,panelDarkMat);
+      p.scale.set(spec.w*0.92,spec.h*0.86,1);
+      p.position.set(spec.side*spec.w*0.5,spec.h*py,0);
+      pivot.add(p);
+    }
+    const knob=new Mesh(knobGeoShared,brassMat);
+    knob.position.set(spec.side*spec.w*0.82,-0.06,0);
+    pivot.add(knob);
+    const startAngle=spec.open?spec.openAngle:spec.closedAngle;
+    pivot.rotation.y=startAngle;
+    doorsGroup.add(pivot);
+    tmpDoorWorld.set(spec.u,spec.y,-spec.v).applyMatrix4(root.matrixWorld);
+    interactiveDoors.push({
+      ...spec,pivot,angle:startAngle,
+      worldPos:tmpDoorWorld.clone(),
+    });
+  }
+  // Merge ALL hanging interior lamp fixtures into just 3 InstancedMeshes (27 -> 3 draw calls!)
+  const intLampBulbMat=new MeshBasicMaterial({color:0xffd479});
+  const intLampShadeGeo=new BoxGeometry(0.28,0.08,0.28);
+  const intLampShadeMat=new MeshStandardMaterial({color:0x32302e,roughness:0.7});
+  const intLampCordGeo=new BoxGeometry(0.03,0.62,0.03);
+  const intBulbGeo=new BoxGeometry(0.14,0.16,0.14);
+  const intLampSites=[];
+  if(interiorLanterns.length){
+    const nL=interiorLanterns.length;
+    const cordIM=new InstancedMesh(intLampCordGeo,intLampShadeMat,nL);
+    const shadeIM=new InstancedMesh(intLampShadeGeo,intLampShadeMat,nL);
+    const bulbIM=new InstancedMesh(intBulbGeo,intLampBulbMat,nL);
+    const lObj=new Object3D();
+    for(let i=0;i<nL;i++){
+      const [lu,ly,lv,bw,bh,dist]=interiorLanterns[i];
+      lObj.position.set(lu,ly+0.34,-lv);lObj.scale.set(1,1,1);lObj.rotation.set(0,0,0);lObj.updateMatrix();
+      cordIM.setMatrixAt(i,lObj.matrix);
+      lObj.position.set(lu,ly+0.06,-lv);lObj.updateMatrix();
+      shadeIM.setMatrixAt(i,lObj.matrix);
+      lObj.position.set(lu,ly-0.06,-lv);lObj.scale.set(bw*7,bh*6,bw*7);lObj.updateMatrix();
+      bulbIM.setMatrixAt(i,lObj.matrix);
+      intLampSites.push({local:new Vector3(lu,ly-0.18,-lv),world:new Vector3(lu,ly-0.18,-lv).applyMatrix4(root.matrixWorld),dist});
+    }
+    cordIM.instanceMatrix.needsUpdate=true;
+    shadeIM.instanceMatrix.needsUpdate=true;
+    bulbIM.instanceMatrix.needsUpdate=true;
+    doorsGroup.add(cordIM,shadeIM,bulbIM);
+  }
+  // Fixed 2-PointLight pool (always visible -> ZERO shader recompilation!) tracking 2 closest interior lamps
+  const intPool=[];
+  for(let i=0;i<2;i++){
+    const pl=new PointLight(0xffb85e,0,14,1.7);
+    pl.visible=true;
+    doorsGroup.add(pl);
+    intPool.push(pl);
+  }
   const batchMaterials={};
   for(const [key,b] of batches){
     const geo=new BufferGeometry();
@@ -1199,7 +1480,7 @@ export function buildVillage(forest,photos){
           const t=tl.load(url);
           t.colorSpace=srgb?SRGBColorSpace:NoColorSpace;
           t.wrapS=t.wrapT=RepeatWrapping;
-          t.anisotropy=16;
+          t.anisotropy=4;
           return t;
         };
         map=loadTex(trailUrl,true);
@@ -1266,33 +1547,35 @@ export function buildVillage(forest,photos){
             // Damp mud pockets & darker low hollows
             trWet=smoothstep(.58,.84,nMacro*.62+nMed*.38)*(.55+.45*track)*(1.-grassFringe);
             earth=mix(earth,earth*.58,trWet*.78);
-            // Alternating left/right human footprints pressed into the worn clay!
+            // Alternating left/right human footprints pressed into the worn clay (close-range early-out!)
             float bestIn=0.0,bestRim=0.0;
-            for(int trk=0;trk<2;trk++){
-              float trkSign=trk==0?1.0:-1.0;
-              float stride=trk==0?0.64:0.78;
-              float trkX=trk==0?0.13:-0.16;
-              float baseCell=floor(sAlong/stride);
-              for(int o=-1;o<=1;o++){
-                float cid=baseCell+float(o);
-                float h1=trHash(vec2(cid*1.31,float(trk)*17.3+3.1));
-                float h2=trHash(vec2(cid*2.17+7.7,float(trk)*31.1+1.9));
-                float skipThresh=trk==0?0.12:0.46;
-                if(h1<skipThresh)continue;
-                float footSide=mod(cid,2.0)*2.0-1.0;
-                float fcX=trkX+footSide*0.095+(h1-.5)*0.065;
-                float fcZ=(cid+0.5)*stride+(h2-.5)*0.11;
-                vec2 d=vec2(xM-fcX,(sAlong-fcZ)*trkSign);
-                if(abs(d.x)>0.16 || abs(d.y)>0.22)continue;
-                float ang=footSide*(0.15+0.08*(h2-.5));
-                float ca=cos(ang),sa=sin(ang);
-                vec2 lp=vec2(d.x*ca-d.y*sa,d.x*sa+d.y*ca);
-                float sdf=trFoot(lp,footSide);
-                float depth=(trk==0?0.88:0.62)*(0.55+0.45*h2);
-                float pIn=(1.0-smoothstep(-0.34,0.06,sdf))*depth;
-                float pRim=smoothstep(-0.04,0.18,sdf)*(1.0-smoothstep(0.18,0.48,sdf))*depth;
-                bestIn=max(bestIn,pIn);
-                bestRim=max(bestRim,pRim);
+            if(distance(cameraPosition,vTrailWorld)<18.0){
+              for(int trk=0;trk<2;trk++){
+                float trkSign=trk==0?1.0:-1.0;
+                float stride=trk==0?0.64:0.78;
+                float trkX=trk==0?0.13:-0.16;
+                float baseCell=floor(sAlong/stride);
+                for(int o=-1;o<=1;o++){
+                  float cid=baseCell+float(o);
+                  float h1=trHash(vec2(cid*1.31,float(trk)*17.3+3.1));
+                  float h2=trHash(vec2(cid*2.17+7.7,float(trk)*31.1+1.9));
+                  float skipThresh=trk==0?0.12:0.46;
+                  if(h1<skipThresh)continue;
+                  float footSide=mod(cid,2.0)*2.0-1.0;
+                  float fcX=trkX+footSide*0.095+(h1-.5)*0.065;
+                  float fcZ=(cid+0.5)*stride+(h2-.5)*0.11;
+                  vec2 d=vec2(xM-fcX,(sAlong-fcZ)*trkSign);
+                  if(abs(d.x)>0.16 || abs(d.y)>0.22)continue;
+                  float ang=footSide*(0.15+0.08*(h2-.5));
+                  float ca=cos(ang),sa=sin(ang);
+                  vec2 lp=vec2(d.x*ca-d.y*sa,d.x*sa+d.y*ca);
+                  float sdf=trFoot(lp,footSide);
+                  float depth=(trk==0?0.88:0.62)*(0.55+0.45*h2);
+                  float pIn=(1.0-smoothstep(-0.34,0.06,sdf))*depth;
+                  float pRim=smoothstep(-0.04,0.18,sdf)*(1.0-smoothstep(0.18,0.48,sdf))*depth;
+                  bestIn=max(bestIn,pIn);
+                  bestRim=max(bestRim,pRim);
+                }
               }
             }
             trFootIn=bestIn*(1.-grassFringe);
@@ -1428,19 +1711,59 @@ export function buildVillage(forest,photos){
     for(const mesh of group.children){mesh.dispose?.();mesh.geometry?.dispose();mesh.material?.dispose();}
   }
   release(solid);
-  return {root,collider,rooms,counter,storyHeight:height,interaction(camera){
+  return {root,collider,rooms,counter,doors:interactiveDoors,storyHeight:height,toggleDoor(door){
+    if(!door)return false;
+    door.open=!door.open;
+    return door.open;
+  },interaction(camera){
     if(!root.visible)return null;
-    if(camera.position.distanceToSquared(counter)>6.25)return null;
-    toward.subVectors(counter,camera.position);
-    if(toward.y>0 || toward.y< -1.5)return null;
-    toward.y=0;
-    if(camera.getWorldDirection(look).dot(toward.normalize())>.44)
-      return {trade:true,label:'para vender peixe'};
+    const camPos=camera.position;
+    camera.getWorldDirection(look);
+    // 1. Venda counter trade prompt
+    if(camPos.distanceToSquared(counter)<6.25){
+      toward.subVectors(counter,camPos);
+      if(toward.y<=0 && toward.y>=-1.5){
+        toward.y=0;
+        if(look.dot(toward.normalize())>.44)return {trade:true,label:'para vender peixe'};
+      }
+    }
+    // 2. Interactive house/chapel/hut hinged doors
+    let best=null,bestD2=9.6;
+    for(const d of interactiveDoors){
+      const d2=camPos.distanceToSquared(d.worldPos);
+      if(d2>bestD2)continue;
+      toward.subVectors(d.worldPos,camPos);
+      if(Math.abs(toward.y)>1.8)continue;
+      toward.y=0;
+      if(toward.lengthSq()>0.01 && look.dot(toward.normalize())>.42){
+        bestD2=d2;
+        best={villageDoor:d,label:(d.open?'para fechar a porta — ':'para abrir a porta — ')+d.name};
+      }
+    }
+    if(best)return best;
+    // 3. Interior signature furniture & story inspections
+    for(const it of inspectSpecs){
+      const d2=camPos.distanceToSquared(it.pos);
+      if(d2>it.radius*it.radius)continue;
+      toward.subVectors(it.pos,camPos);
+      if(Math.abs(toward.y)>2.0)continue;
+      toward.y=0;
+      if(toward.lengthSq()>0.01 && look.dot(toward.normalize())>.42){
+        return {inspect:true,title:it.title,text:it.text,label:it.label};
+      }
+    }
     return null;
   },detail(range,time=0,hour=9,eye){
     caps.visible=range<145;
     nets.visible=range<120;
     flags.visible=range<140;
+    for(const d of interactiveDoors){
+      const target=d.open?d.openAngle:d.closedAngle;
+      if(Math.abs(target-d.angle)>0.002){
+        d.angle+=(target-d.angle)*0.14;
+        d.pivot.rotation.y=d.angle;
+      }
+    }
     const sunElev=Math.sin((hour-6)*Math.PI/12);
     const night=1-Math.max(0,Math.min(1,(sunElev+0.08)/0.38));
     if(batchMaterials.lamp)batchMaterials.lamp.emissiveIntensity=night*2.6;
@@ -1449,8 +1772,31 @@ export function buildVillage(forest,photos){
     villageLife.update(time,root.visible,night,range);
     const showLights=root.visible && night>0.02 && range<250;
     for(const lgt of nightLights){
-      lgt.visible=showLights;
-      if(showLights)lgt.intensity=night*32;
+      lgt.intensity=showLights?night*32:0;
     }
-  },dispose(){root.removeFromParent();colonialLanterns.dispose();villageLife.dispose();sign?.material.map.dispose();release(root);}};
+    doorsGroup.visible=root.visible && range<145;
+    if(!root.visible || !eye || range>55 || !intLampSites.length){
+      for(const pl of intPool)pl.intensity=0;
+    }else{
+      // Pick 2 nearest interior lamps to the player and reuse the fixed 2-light pool!
+      let a=null,b=null,da=1e9,db=1e9;
+      for(const s of intLampSites){
+        const d2=s.world.distanceToSquared(eye);
+        if(d2<da){db=da;b=a;da=d2;a=s;}
+        else if(d2<db){db=d2;b=s;}
+      }
+      const picks=[a,b];
+      const inten=night>0.08?night*14+4:4.5;
+      for(let i=0;i<2;i++){
+        const p=picks[i];
+        if(p && (i===0?da:db)<32*32){
+          intPool[i].position.copy(p.local);
+          intPool[i].distance=p.dist;
+          intPool[i].intensity=inten;
+        }else{
+          intPool[i].intensity=0;
+        }
+      }
+    }
+  },dispose(){root.removeFromParent();colonialLanterns.dispose();villageLife.dispose();doorGeoShared.dispose();panelGeoShared.dispose();knobGeoShared.dispose();brassMat.dispose();panelDarkMat.dispose();for(const m of doorMatCache.values())m.dispose();intLampBulbMat.dispose();intLampShadeGeo.dispose();intLampShadeMat.dispose();intLampCordGeo.dispose();intBulbGeo.dispose();sign?.material.map.dispose();release(root);}};
 }

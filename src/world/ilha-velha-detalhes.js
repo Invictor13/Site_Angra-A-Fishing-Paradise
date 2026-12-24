@@ -293,7 +293,7 @@ export function addVillageLife(box, heightFn, lightsGroup, nightLights, applyAer
     // Warm light inside the bakery & oven at night
     const ovenLight = new PointLight(0xffa44a, 0, 14, 1.8);
     ovenLight.position.set(bu - 0.4, base + 1.9, -(bv - 0.3));
-    ovenLight.visible = false;
+    ovenLight.visible = true;
     lightsGroup.add(ovenLight);
     nightLights.push(ovenLight);
   }
@@ -422,7 +422,7 @@ export function addVillageLife(box, heightFn, lightsGroup, nightLights, applyAer
 
     const fireLight = new PointLight(0xff8a30, 0, 16, 1.6);
     fireLight.position.set(fu, fy + 0.95, -fv);
-    fireLight.visible = false;
+    fireLight.visible = true;
     lightsGroup.add(fireLight);
     fireLights.push({ light: fireLight, phase: fu * 0.53 });
   }
@@ -439,10 +439,11 @@ export function addVillageLife(box, heightFn, lightsGroup, nightLights, applyAer
       }
       const showLight = visible && range < 210;
       for (const { light, phase } of fireLights) {
-        light.visible = showLight;
         if (showLight) {
           const base = 4.5 + night * 24.0;
           light.intensity = base * (0.86 + 0.18 * Math.sin(time * 10.4 + phase) + 0.08 * Math.cos(time * 18.2 + phase));
+        } else {
+          light.intensity = 0;
         }
       }
     },

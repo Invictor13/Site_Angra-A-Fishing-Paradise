@@ -8,6 +8,7 @@ import {riverRows} from './ilha-velha-aguas.js';
 import {villageReserve,villageGardens,streetVAtCoord,onVillageFootprint} from './ilha-velha-vila.js';
 import {carregarEspecie,obterEspecieCarregada,obterGeometriaPorLod} from './natureza/carregador.js';
 import {FOREST_TRAILS,distToForestTrail} from './ilha-velha-trilhas.js';
+import {getSharedTexture} from './shared-textures.js';
 import barkUrl from '../../modelos/Ambientes/ilha-velha/mata/casca-musgo.jpg';
 import jucaraPalmUrl from '../../modelos/Ambientes/ilha-velha/mata/palmeira-jucara.png';
 
@@ -446,7 +447,7 @@ export function model(kind,lod){
     // Volumetric curved foliage tufts grouped into organic domes + forked interior branches (zero flat paper cards!).
     const radius=bush?1.24:4.6;
     const segU=lod===2?1:2, segV=lod===2?1:2;
-    const domeAmp=bush?0.24:0.86;
+    const domeAmp=bush?0.34:1.05;
     // Inner forked woody branches visible beneath the sunlit canopy on close/mid trees
     if(lod<2 && !bush){
       const bCount=lod?3:6;
@@ -525,22 +526,24 @@ export function model(kind,lod){
 // Shared 3D Juçara palm (curved ringed trunk + 12 arching V-pleated palmeira-jucara.png fronds)
 function buildJucaraParts(palmTex,barkTex){
   const trunkCurve=new CatmullRomCurve3([
-    new Vector3(0,-0.45,0),
+    new Vector3(0,-1.85,0),
+    new Vector3(0.05,-0.45,0.01),
     new Vector3(0.32,2.6,0.08),
     new Vector3(0.76,5.6,0.16),
     new Vector3(1.06,8.2,0.22),
   ]);
-  const trunkGeo=new TubeGeometry(trunkCurve,10,0.14,6,false);
+  const trunkGeo=new TubeGeometry(trunkCurve,12,0.14,6,false);
   const tp=trunkGeo.attributes.position;
   for(let vi=0;vi<tp.count;vi++){
     const y=tp.getY(vi);
-    const t=Math.max(0,Math.min(1,y/8.2));
+    const t=Math.max(0,Math.min(1,(y+1.85)/10.05));
     const c=trunkCurve.getPointAt(t);
-    const taper=1.42-0.70*t+Math.sin(t*28.0)*0.036;
+    const flare=y<0.2?Math.max(0,0.2-y)*0.22:0;
+    const taper=1.42-0.70*t+flare+Math.sin(t*32.0)*0.036;
     tp.setXYZ(vi,c.x+(tp.getX(vi)-c.x)*taper,c.y+(tp.getY(vi)-c.y)*taper,c.z+(tp.getZ(vi)-c.z)*taper);
   }
   trunkGeo.computeVertexNormals();
-  const trunkMat=new MeshStandardMaterial({color:0x78654e,...(barkTex?{map:barkTex}:{}),roughness:0.88});
+  const trunkMat=new MeshLambertMaterial({color:0xb8a48c,...(barkTex?{map:barkTex}:{})});
 
   const frondParts=[];
   const tiers=[
@@ -572,7 +575,7 @@ function buildJucaraParts(palmTex,barkTex){
   }
   const crownGeo=mergeGeometries(frondParts);
   for(const g of frondParts)g.dispose();
-  const crownMat=new MeshStandardMaterial({map:palmTex,alphaTest:0.42,side:DoubleSide,roughness:0.78});
+  const crownMat=new MeshLambertMaterial({map:palmTex,alphaTest:0.42,side:DoubleSide});
   return {
     parts:[
       {geometria:trunkGeo,material:trunkMat},
@@ -777,14 +780,11 @@ export class IslandForest{
       });
     }
     if(!this.barkTex && typeof document!=='undefined'){
-      this.barkTex=new TextureLoader().load(barkUrl,texture=>{
-        if(texture!==this.barkTex)return;
-        texture.colorSpace=SRGBColorSpace;
-        texture.wrapS=texture.wrapT=1000; // RepeatWrapping
-        texture.anisotropy=8;
-        this.barkUniform.value=texture;
+      this.barkTex=getSharedTexture(barkUrl,{srgb:true,repeat:true,anisotropy:6});
+      if(this.barkTex){
+        this.barkUniform.value=this.barkTex;
         this.hasBarkUniform.value=1;
-      });
+      }
     }
     const plants=[];
     tile.stones=[];
@@ -804,7 +804,7 @@ export class IslandForest{
       if(!(h>.08))continue;
       const dx=x-this.origin.x,dz=z-this.origin.z;
       const u=429-F.z*dx+F.x*dz,v=46+F.x*dx+F.z*dz;
-      if(riverBank(u,v) || onTrail(u,v,2.0))continue; // 2026-12-22: mata encosta na trilha (era 3.6)
+      if(riverBank(u,v) || onTrail(u,v,3.3))continue; // keep bridges, boardwalks & trails completely clear of foliage!
       const slope=Math.hypot(this.survey(x+2,z)-this.survey(x-2,z),
         this.survey(x,z+2)-this.survey(x,z-2))*.25;
       const sand=this.survey(x,z,null,true);
@@ -812,18 +812,7 @@ export class IslandForest{
       const reserved=inVillageZone && villageReserve(u,v);
       const footprint=inVillageZone && onVillageFootprint(u,v);
       const sv=inVillageZone?streetVAtCoord(u):0;
-      // Village lawn 3D grass tufts & coastal slope restinga + boulders (matching 02-chegada-de-barco / 05-vista-aerea).
-      if(inVillageZone && !footprint && v>sv+1.8 && slope<.75 && h>1.3 && sand<.48 && rnd(71)<.88){
-        for(let g=0;g<3;g++){
-          const gx=x+(rnd(72+g)-.5)*2.8,gz=z+(rnd(74+g)-.5)*2.8;
-          const gdx=gx-this.origin.x,gdz=gz-this.origin.z;
-          const gu=429-F.z*gdx+F.x*gdz,gv=46+F.x*gdx+F.z*gdz;
-          if(onVillageFootprint(gu,gv))continue;
-          const gh=this.survey(gx,gz);
-          if(gh>1.3)plants.push({x:gx,z:gz,y:this.sea+gh-.04,kind:'grass',scale:.85+.55*rnd(76+g),
-            angle:rnd(78+g)*6.283,tint:new Color().setHSL(.22+.05*rnd(80+g),.42,.56+.18*rnd(82+g))});
-        }
-      }
+      // Village lawn already uses photorealistic turf texture (redundant artificial grass tufts removed!).
       if(inVillageZone && !footprint && v>56 && v<sv-2.0 && h>.40 && h<4.8 && (slope>.18 || u<394 || u>522)){
         const nearDock=[406,438,478,536].some(du=>Math.abs(u-du)<4.2) || (Math.abs(u-385)<4.2 && v<105);
         if(!nearDock){
@@ -883,6 +872,9 @@ export class IslandForest{
       }
       if(sand>.32 && h<2.85)continue;
       const village=((u-439)/84)**2+((v-125)/40)**2<1;
+      const nearTrail=distToForestTrail(u,v)<14;
+      // Thin dense interior forest ~50% via staggered checkerboard for crisper silhouettes & higher FPS!
+      if(!village && !nearTrail && h>5.0 && ((i+j)&1)===1)continue;
       const grove=noise(x/21,z/21,847);
       const spN=noise(x/34,z/34,913);
       let kind;
@@ -899,31 +891,16 @@ export class IslandForest{
       else if(h>10 && slope>.22 && slope<.86 && spN>.46 && rnd(15)<.19)kind='embauba';
       else if(h>5.5 && h<58 && spN<.48 && rnd(16)<.20)kind='manaca';
       else kind='tree';
-      const scale=kind==='jequitiba'?(.92+.28*rnd(5)):kind==='figueira'?(.90+.26*rnd(5)):kind==='guapuruvu'?(.92+.24*rnd(5)):kind==='jucara'?(.86+.36*rnd(5)):(.66+.69*rnd(5));
-      // Tint por espécie harmonizado (manaca/amendoeira/embauba/jequitiba/figueira/paubrasil/guapuruvu preservam nuances próprias!)
+      const isHeroSp=kind==='jequitiba'||kind==='figueira'||kind==='guapuruvu'||kind==='paubrasil'||kind==='embauba'||kind==='manaca'||kind==='amendoeira'||kind==='jucara';
+      const scale=kind==='jequitiba'?(.98+.30*rnd(5)):kind==='figueira'?(.96+.28*rnd(5)):kind==='guapuruvu'?(.98+.26*rnd(5)):kind==='jucara'?(.90+.34*rnd(5)):(kind==='tree'?.82+.72*rnd(5):.72+.68*rnd(5));
+      // Vibrant luminous Atlantic Forest greens (eliminates muddy dark-brown hillside canopy mass!)
       const tint=kind==='banana'
-        ? new Color(.80+.20*rnd(7),.86+.14*rnd(8),.72+.20*rnd(11))
-        : (kind==='jequitiba' || kind==='embauba' || kind==='manaca' || kind==='amendoeira' || kind==='jucara' || kind==='figueira' || kind==='paubrasil' || kind==='guapuruvu')
-          ? new Color(.86+.18*rnd(7),.90+.14*rnd(8),.84+.16*rnd(11))
-          : new Color().setHSL(.13+.22*rnd(7),.38,.57+.4*rnd(8));
+        ? new Color(.84+.18*rnd(7),.92+.12*rnd(8),.76+.18*rnd(11))
+        : isHeroSp
+          ? new Color(.90+.16*rnd(7),.94+.12*rnd(8),.88+.14*rnd(11))
+          : new Color().setHSL(.22+.10*rnd(7),.42,.66+.26*rnd(8));
       plants.push({x,z,y:this.sea+h-.13,kind,scale,angle:rnd(6)*6.283,tint});
-      // Tapete rasteiro da mata (2026-12-22): tufos de grama/sombra no chão
-      // da floresta, densos perto das trilhas e ralos longe delas.
-      if(!village && h>1.6 && slope<.62 && sand<.30){
-        const dTrail=distToForestTrail(u,v);
-        const nTufo=dTrail<9?3:dTrail<20?2:1;
-        for(let g=0;g<nTufo;g++){
-          if(rnd(90+g)>.82)continue;
-          const gx=x+(rnd(93+g)-.5)*3.6,gz=z+(rnd(96+g)-.5)*3.6;
-          const gdx=gx-this.origin.x,gdz=gz-this.origin.z;
-          if(onTrail(429-F.z*gdx+F.x*gdz,46+F.x*gdx+F.z*gdz,1.35))continue;
-          const gh=this.survey(gx,gz);
-          if(!(gh>1.4))continue;
-          plants.push({x:gx,z:gz,y:this.sea+gh-.04,kind:'grass',scale:.9+.7*rnd(99+g),
-            angle:rnd(102+g)*6.283,
-            tint:new Color().setHSL(.21+.05*rnd(105+g),.40,.50+.20*rnd(108+g))});
-        }
-      }
+      // Redundant flat grass tufts removed — forest floor already renders 3 photorealistic soil textures!
       if(kind==='tree' && rnd(9)<.72){
         const dTr=distToForestTrail(u,v);
         // Smart density: skip hidden understory shrubs deep inside inaccessible steep forest
@@ -949,17 +926,13 @@ export class IslandForest{
     this.sunUniform.value.set(Math.cos(sunAz)*Math.cos(sunEl),Math.sin(sunEl),Math.sin(sunAz)*Math.cos(sunEl)).normalize();
     for(const g of this.groups.values())for(const m of (g.meshes??[g.mesh]))if(m)m.visible=visible && m.count>0;
     if(!visible)return;
-    // Rebuild LOD rings only when moving > 22 m (NEVER on camera turn -> zero rotation stutter/pop!).
+    // Rebuild LOD rings only when moving > 32 m (NEVER on camera turn -> zero rotation/flight stutter!).
     // Three.js native per-sector frustum culling handles what's on-screen every frame with exact FOV.
-    if(!force && this.last && this.lastPos.distanceToSquared(eye)<484)return;
+    if(!force && this.last && this.lastPos.distanceToSquared(eye)<1024)return;
     this.last=this.lastPos.copy(eye);
     for(const group of this.groups.values())group.list.length=0;
     if(!this.jucaraTex && typeof document!=='undefined'){
-      this.jucaraTex=new TextureLoader().load(jucaraPalmUrl,t=>{
-        if(t!==this.jucaraTex)return;
-        t.colorSpace=SRGBColorSpace;
-        t.needsUpdate=true;
-      });
+      this.jucaraTex=getSharedTexture(jucaraPalmUrl,{srgb:true,repeat:false,anisotropy:4});
     }
     const SECTOR=256;
     const sectorOf=(x,z)=>`${Math.floor(x/SECTOR)},${Math.floor(z/SECTOR)}`;
@@ -995,8 +968,8 @@ export class IslandForest{
         }else if(d>1350**2){
           continue;
         }
-        // Distant opaque LOD 3 canopy keeps trees visible WITH rocks across the whole island (480 m -> 1350 m)!
-        const farCut=(kind==='jequitiba'||kind==='figueira'||kind==='guapuruvu')?440:kind==='embauba'?360:kind==='palm'?330:kind==='jucara'?210:kind==='tree'?(plant.scale<.85?310:390):310;
+        // Distant opaque LOD 3 canopy keeps trees visible WITH rocks across the whole island (zero alphaTest overdraw!)
+        const farCut=(kind==='jequitiba'||kind==='figueira'||kind==='guapuruvu')?330:kind==='embauba'?270:kind==='palm'?250:kind==='jucara'?180:kind==='tree'?(plant.scale<.85?230:290):230;
         const useFar=isTreeSpecies && d>farCut*farCut;
         if(useFar){
           const key=`far@${sectorOf(x,z)}`;

@@ -1,11 +1,26 @@
 import {
   Color, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute,
-  InstancedMesh, Mesh, MeshStandardMaterial, Object3D, Vector3
+  InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial,
+  Object3D, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { riverRows } from './ilha-velha-aguas.js';
 import { distToForestTrail } from './ilha-velha-trilhas.js';
 import { randomAt } from './seabed-field.js';
+import granitoCracasUrl from '../../modelos/Ambientes/ilha-velha/mata/granito-cracas.jpg';
+import seixosRioUrl from '../../modelos/Ambientes/ilha-velha/mata/seixos-rio.jpg';
+
+function loadRockExtraTex(url) {
+  if (typeof document === 'undefined' || typeof TextureLoader === 'undefined') return null;
+  const t = new TextureLoader().load(url);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  return t;
+}
 
 const { sin, cos, abs, pow, max, min, sqrt } = Math;
 
@@ -391,28 +406,35 @@ export const islandAerialFogGLSL = `
   gl_FragColor.rgb=mix(gl_FragColor.rgb,aerialTint,fogAmt);
 `;
 
-// Multi-biome Angra granite PBR shader:
-//   zone 0 = Sea / Coast (wet dark base, algae band, barnacle crust, salt-bleached warm granite)
-//   zone 1 = Beach / Village Wall (dry warm sandy-beige granite with quartz sand dust in crevices & tops)
-//   zone 2 = High Mountain (cool dramatic Serra granite, bold vertical rainwater flutes, rusty lichen & lush moss)
-// Plus anti-aliased organic FBM veins & ZERO dashed/dotted strata aliasing lines!
-function createRockMaterial(photos, seaLevel) {
+// 15-type multi-biome Angra rock PBR shader (ZERO extra draw calls, ONLY 5 samplers total!):
+//   0  Granito Costeiro c/ Cracas   |  5  Seixo de Quartzo (Praia)  | 10 Ardósia Escura (Rio)
+//   1  Arenito Dourado (Praia/Vila) |  6  Diabásio de Maré (Praia)  | 11 Granito Preto-Musgo (Cachoeira)
+//   2  Gnaisse Estriado (Montanha)  |  7  Rocha Lamacenta (Mangue)  | 12 Rocha Fenda c/ Líquen (Cachoeira)
+//   3  Basalto Submerso (Oceano)    |  8  Laje Salobra Oliva (Mangue) | 13 Granito Líquen Prateado (Mata)
+//   4  Rocha Coralina (Oceano)      |  9  Seixo Fluvial Polido (Rio)  | 14 Rocha Laterítica Ocre (Montanha)
+function createRockMaterial(photos, seaLevel, extras = {}) {
   const [rockDiff, rockNorm, rockArm] = photos?.rock ?? [null, null, null];
+  const cracasTex = extras.cracasTex ?? null;
+  const pebTex = extras.pebTex ?? null;
   const mat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.88,
     metalness: 0.01,
   });
-  mat.customProgramCacheKey = () => 'ilha-velha-granite-v4-' + (rockDiff ? 't' : 'n') + (rockNorm ? 'r' : 'n') + (rockArm ? 'a' : 'n');
+  mat.customProgramCacheKey = () => 'ilha-velha-15rocks-v5-' + (rockDiff ? 't' : 'n') + (rockNorm ? 'r' : 'n') + (rockArm ? 'a' : 'n') + (cracasTex ? 'c' : 'n') + (pebTex ? 'p' : 'n');
   mat.onBeforeCompile = shader => {
     shader.uniforms.uAerialLevel = { value: seaLevel };
     if (rockDiff) shader.uniforms.rockTex = { value: rockDiff };
     if (rockNorm) shader.uniforms.rockNorm = { value: rockNorm };
     if (rockArm) shader.uniforms.rockArm = { value: rockArm };
+    if (cracasTex) shader.uniforms.cracasPhoto = { value: cracasTex };
+    if (pebTex) shader.uniforms.pebPhoto = { value: pebTex };
     const defs =
       (rockDiff ? '#define RK_TEX\n' : '') +
       (rockNorm ? '#define RK_NORM\n' : '') +
-      (rockArm ? '#define RK_ARM\n' : '');
+      (rockArm ? '#define RK_ARM\n' : '') +
+      (cracasTex ? '#define RK_CRACAS\n' : '') +
+      (pebTex ? '#define RK_PEB\n' : '');
     shader.vertexShader = 'varying vec3 vAerialWorld; varying vec3 vRockWNorm; varying float vRockZone;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -441,6 +463,12 @@ function createRockMaterial(photos, seaLevel) {
       #ifdef RK_ARM
         uniform sampler2D rockArm;
       #endif
+      #ifdef RK_CRACAS
+        uniform sampler2D cracasPhoto;
+      #endif
+      #ifdef RK_PEB
+        uniform sampler2D pebPhoto;
+      #endif
       float rkHash(vec2 p){vec3 n=fract(vec3(p.xyx)*vec3(.1031,.1077,.0973));n+=dot(n,n.yzx+33.33);return fract((n.x+n.y)*n.z);}
       float rkNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rkHash(i),rkHash(i+vec2(1.,0.)),f.x),mix(rkHash(i+vec2(0.,1.)),rkHash(i+vec2(1.,1.)),f.x),f.y);}
       float rkFbm(vec2 p){return rkNoise(p)*.52+rkNoise(p*2.13+6.7)*.28+rkNoise(p*4.71-3.1)*.14+rkNoise(p*9.6+1.3)*.06;}
@@ -455,9 +483,14 @@ function createRockMaterial(photos, seaLevel) {
       vec3 rN = normalize(vRockWNorm);
       vec3 rP = vAerialWorld;
       float hSea = rP.y - uAerialLevel;
-      float isBeach = smoothstep(.3, .7, vRockZone) * (1. - smoothstep(1.3, 1.7, vRockZone));
-      float isMtn   = smoothstep(1.3, 1.7, vRockZone);
-      float isCoast = 1. - isBeach - isMtn;
+      // 15 geological rock types mapped cleanly by integer ID
+      int zId = int(floor(vRockZone + 0.5));
+      float isCoast = (zId == 0 || zId == 3 || zId == 4 || zId == 6) ? 1.0 : 0.0;
+      float isBeach = (zId == 1 || zId == 5) ? 1.0 : 0.0;
+      float isMtn   = (zId == 2 || zId == 13 || zId == 14) ? 1.0 : 0.0;
+      float isMangrove = (zId == 7 || zId == 8) ? 1.0 : 0.0;
+      float isRiver = (zId == 9 || zId == 10) ? 1.0 : 0.0;
+      float isFall  = (zId == 11 || zId == 12) ? 1.0 : 0.0;
 
       // Multi-scale domain-warped FBM (smooth geological variation — NO dotted aliasing lines!).
       vec2 warp = vec2(rkFbm(rP.xz * .11 + rP.y * .07), rkFbm(rP.xz * .13 - rP.y * .09));
@@ -473,53 +506,101 @@ function createRockMaterial(photos, seaLevel) {
       #endif
       float tone = clamp(rkMac * .42 + rkMed * .26 + texLuma * .50 - .09, 0., 1.);
       float steepWall = 1. - abs(rN.y);
-
-      // Smooth organic fracture veins (anti-aliased via fwidth — zero dotted artifacts!).
       float veinField = rkFbm(rP.xz * .52 + vec2(rP.y * .41, -rP.y * .28) + warp * 1.4);
       float veinW = abs(veinField - .50);
       float vAA = max(.012, fwidth(veinW) * 1.5);
       float vein = (1. - smoothstep(.008, .028 + vAA, veinW)) * smoothstep(.28, .75, rkMed);
-
-      // Subtle anti-aliased bedding band (broad organic layers, never crisp dashed lines).
       float strataS = sin(rP.y * 1.35 + (rkMac - .5) * 4.8 + warp.x * 2.2);
       float strataShading = smoothstep(-.45, .85, strataS) * .12 * steepWall;
 
-      // === BIOME 0: COAST / SEA ROCK (igrejinha-inspired darker warm brown granite!) ===
-      vec3 cShadow = vec3(.095, .078, .060);
-      vec3 cMid    = vec3(.255, .212, .165);
-      vec3 cLit    = vec3(.445, .382, .308);
-      vec3 coastCol = mix(cShadow, mix(cMid, cLit, smoothstep(.42, .92, tone)), smoothstep(.08, .50, tone));
-      // Warm rust/amber coastal lichen flecks on dry sunlit rock faces (matches bonfim-pbr.js shore!)
-      float coastLichen = smoothstep(.56, .78, rkMed * .45 + rkFine * .35 + rkMac * .20)
-                        * smoothstep(.85, 2.2, hSea) * isCoast;
-      vec3 rustLichen = mix(vec3(.16, .12, .052), vec3(.42, .24, .068), rkFine);
-      coastCol = mix(coastCol, rustLichen, coastLichen * .58);
-      // Slight sunlit salt-bleached top crown above splash zone
-      float topBleach = smoothstep(2.2, 5.2, hSea) * smoothstep(.45, .86, rN.y);
-      coastCol = mix(coastCol, coastCol * vec3(1.16, 1.13, 1.07), topBleach * .42);
-
-      // === BIOME 1: BEACH & VILLAGE SEA-WALL ROCK (warmer, sun-baked sandy granite) ===
-      vec3 bShadow = vec3(.225, .195, .160);
-      vec3 bMid    = vec3(.455, .398, .332);
-      vec3 bLit    = vec3(.665, .592, .498);
-      vec3 beachCol = mix(bShadow, mix(bMid, bLit, smoothstep(.42, .90, tone)), smoothstep(.06, .48, tone));
-      float sandDust = smoothstep(.42, .78, rN.y + (rkMed - .5) * .25) * smoothstep(.25, .72, rkMac * .5 + rkFine * .5);
-      beachCol = mix(beachCol, vec3(.69, .62, .47), sandDust * .52);
-
-      // === BIOME 2: HIGH MOUNTAIN GRANITE (cool dramatic Serra granite with strong vertical flutes & rusty lichen) ===
-      vec3 mShadow = vec3(.115, .118, .122);
-      vec3 mMid    = vec3(.315, .308, .295);
-      vec3 mLit    = vec3(.565, .545, .512);
-      vec3 mtnCol = mix(mShadow, mix(mMid, mLit, smoothstep(.46, .92, tone)), smoothstep(.08, .50, tone));
-      // Bold dark vertical rainwater drainage flutes (ref. macico-granito-pico!).
-      float fluteUV = (rP.x * .72 - rP.z * .72) * .30 + (rP.x * .18 + rP.z * .26) * .12 + warp.x * .55;
-      float flute = smoothstep(.48, .84, rkFbm(vec2(fluteUV, rP.y * .038)));
-      mtnCol *= 1. - .38 * flute * steepWall;
-      // Warm iron/ochre mountain lichen patches.
-      float ironLichen = smoothstep(.64, .88, rkMed * .6 + rkFine * .4) * smoothstep(.2, .65, rkMac);
-      mtnCol = mix(mtnCol, vec3(.38, .26, .14), ironLichen * .26);
-
-      vec3 granite = coastCol * isCoast + beachCol * isBeach + mtnCol * isMtn;
+      // Distinct PBR albedo + surface wetness per rock type (0..14)
+      vec3 granite = vec3(.28, .25, .21);
+      float extraWet = 0.0;
+      float targetRough = 0.88;
+      if (zId == 0) {
+        // 0: Granito Costeiro c/ Cracas
+        granite = mix(vec3(.095, .078, .060), mix(vec3(.255, .212, .165), vec3(.445, .382, .308), smoothstep(.42, .92, tone)), smoothstep(.08, .50, tone));
+        #ifdef RK_CRACAS
+          vec3 crPhoto = rkTriplanar(cracasPhoto, rP, rN, .32);
+          granite = mix(granite, crPhoto * 0.95, 0.52);
+        #endif
+      } else if (zId == 1) {
+        // 1: Arenito Dourado de Praia
+        granite = mix(vec3(.28, .23, .17), mix(vec3(.50, .43, .34), vec3(.72, .63, .51), smoothstep(.38, .90, tone)), smoothstep(.06, .48, tone));
+        float sandDust = smoothstep(.40, .78, rN.y + (rkMed - .5) * .25);
+        granite = mix(granite, vec3(.71, .63, .48), sandDust * .46);
+        targetRough = 0.95;
+      } else if (zId == 2) {
+        // 2: Gnaisse Estriado da Serra
+        granite = mix(vec3(.115, .118, .122), mix(vec3(.315, .308, .295), vec3(.565, .545, .512), smoothstep(.46, .92, tone)), smoothstep(.08, .50, tone));
+        float fluteUV = (rP.x * .72 - rP.z * .72) * .30 + (rP.x * .18 + rP.z * .26) * .12 + warp.x * .55;
+        granite *= 1. - .38 * smoothstep(.48, .84, rkFbm(vec2(fluteUV, rP.y * .038))) * steepWall;
+      } else if (zId == 3) {
+        // 3: Basalto Vulcânico Submerso (dark blue-charcoal glossy wet rock!)
+        granite = mix(vec3(.045, .052, .062), vec3(.14, .155, .172), smoothstep(.18, .86, tone));
+        extraWet = 0.85; targetRough = 0.18;
+      } else if (zId == 4) {
+        // 4: Rocha Coralina / Calcária (porous warm ivory w/ algae spots)
+        granite = mix(vec3(.42, .38, .30), vec3(.70, .64, .52), smoothstep(.20, .86, tone));
+        float calg = smoothstep(.52, .80, rkMed * .6 + rkFine * .4);
+        granite = mix(granite, vec3(.22, .32, .14), calg * .48);
+        granite = mix(granite, vec3(.54, .30, .28), smoothstep(.76, .92, rkFine) * .28);
+        targetRough = 0.78;
+      } else if (zId == 5) {
+        // 5: Seixo Rolado de Quartzo Claro (beach quartz cobbles w/ pale milky veins)
+        granite = mix(vec3(.52, .50, .46), vec3(.84, .82, .77), smoothstep(.22, .88, tone));
+        granite = mix(granite, vec3(.94, .93, .89), vein * .55);
+        targetRough = 0.44;
+      } else if (zId == 6) {
+        // 6: Diabásio Escuro de Maré (wet charcoal wave-beaten shore stone)
+        granite = mix(vec3(.07, .065, .062), vec3(.20, .185, .170), smoothstep(.16, .88, tone));
+        extraWet = 0.65; targetRough = 0.24;
+      } else if (zId == 7) {
+        // 7: Rocha Lamacenta c/ Ostras (Mangue)
+        granite = mix(vec3(.075, .062, .048), vec3(.22, .18, .14), smoothstep(.15, .85, tone));
+        #ifdef RK_CRACAS
+          granite = mix(granite, rkTriplanar(cracasPhoto, rP, rN, .42) * vec3(.65, .62, .56), 0.68);
+        #endif
+        extraWet = 0.78; targetRough = 0.28;
+      } else if (zId == 8) {
+        // 8: Laje Salobra c/ Algas Oliva (Mangue)
+        granite = mix(vec3(.08, .10, .055), vec3(.24, .26, .14), smoothstep(.18, .85, tone));
+        extraWet = 0.72; targetRough = 0.22;
+      } else if (zId == 9) {
+        // 9: Seixo Fluvial Polido (Rio)
+        granite = mix(vec3(.24, .21, .17), vec3(.52, .45, .36), smoothstep(.15, .88, tone));
+        #ifdef RK_PEB
+          granite = mix(granite, rkTriplanar(pebPhoto, rP, rN, .55) * 0.92, 0.72);
+        #endif
+        extraWet = 0.80; targetRough = 0.20;
+      } else if (zId == 10) {
+        // 10: Ardósia Escura Fluvial (Rio — layered slick blue-slate!)
+        float slateLayer = 0.82 + 0.22 * sin(rP.y * 8.5 + rkMed * 2.4);
+        granite = mix(vec3(.07, .085, .105), vec3(.22, .25, .28), smoothstep(.15, .88, tone)) * slateLayer;
+        extraWet = 0.75; targetRough = 0.22;
+      } else if (zId == 11) {
+        // 11: Granito Preto-Esmeralda de Cachoeira
+        granite = mix(vec3(.055, .068, .052), vec3(.18, .22, .16), smoothstep(.16, .88, tone));
+        float thickMoss = smoothstep(.24, .72, rN.y * .7 + rkMed * .5);
+        granite = mix(granite, vec3(.08, .22, .05), thickMoss * .88);
+        extraWet = 0.95; targetRough = 0.12;
+      } else if (zId == 12) {
+        // 12: Rocha de Fenda Úmida c/ Líquen (Cachoeira)
+        granite = mix(vec3(.14, .16, .13), vec3(.34, .36, .30), smoothstep(.18, .86, tone));
+        granite = mix(granite, vec3(.38, .44, .32), smoothstep(.52, .82, rkFine * .6 + rkMed * .4) * .55);
+        extraWet = 0.70; targetRough = 0.26;
+      } else if (zId == 13) {
+        // 13: Granito Claro c/ Líquen Prateado (Floresta)
+        granite = mix(vec3(.30, .29, .26), vec3(.58, .56, .51), smoothstep(.16, .88, tone));
+        float silverL = smoothstep(.54, .82, rkMed * .6 + rkFine * .4);
+        granite = mix(granite, vec3(.56, .60, .52), silverL * .52);
+        targetRough = 0.86;
+      } else {
+        // 14: Rocha Laterítica / Ferrosa Ocre (Montanha & Trilhas)
+        granite = mix(vec3(.24, .12, .06), vec3(.54, .29, .14), smoothstep(.15, .86, tone));
+        granite = mix(granite, vec3(.16, .11, .09), vein * .55);
+        targetRough = 0.90;
+      }
 
       // Apply organic fractures, strata shading & ARM cavity AO.
       granite *= 1. - .30 * vein - strataShading;
@@ -527,41 +608,36 @@ function createRockMaterial(photos, seaLevel) {
         vec2 rArm = rkTriplanar(rockArm, rP, rN, .24).rg;
         granite *= mix(.78, 1.06, rArm.r);
       #else
-        vec2 rArm = vec2(.88, .86);
+        vec2 rArm = vec2(.88, targetRough);
       #endif
       granite *= .88 + .24 * rkFine + .10 * (rkGrit - .5);
 
-      // Rich intertidal marine encrustation matching the IGREJINHA (bonfim-pbr.js):
-      // thick brown oyster beds with pale calcareous shell rims, dark olive algae & wet glossy splash line!
       float rkShell = rkNoise(rP.xz * 26.0 + rP.y * 22.0);
       float tideJitter = (rkMed - .5) * .42 + (rkMac - .5) * .28;
-      float splashWet = (1. - smoothstep(.32, 1.48 + tideJitter * .5, hSea)) * isCoast;
-      // Abundant oyster colony band from -0.65m up to +1.60m around sea level
+      float splashWet = max(extraWet * 0.75, (1. - smoothstep(.32, 1.48 + tideJitter * .5, hSea)) * (isCoast + isMangrove));
       float oysterZone = smoothstep(-.68, -.06, hSea + tideJitter * .35)
-                       * (1. - smoothstep(.85, 1.65 + tideJitter, hSea)) * isCoast;
+                       * (1. - smoothstep(.85, 1.65 + tideJitter, hSea)) * (isCoast + isMangrove);
       float shelfPocket = smoothstep(.20, .68, rkMed * .55 + rkFine * .45 + .22 * (1. - abs(rN.y)));
       float oysterMask = clamp(oysterZone * shelfPocket, 0., 1.);
       float shellRim = smoothstep(.66, .90, rkShell * .68 + rkGrit * .32) * oysterMask;
       vec3 oysterBrown = mix(vec3(.17, .098, .054), vec3(.38, .225, .122), rkFine);
       oysterBrown = mix(oysterBrown, vec3(.72, .65, .53), shellRim * .68);
-      granite = mix(granite, oysterBrown, oysterMask * .92);
-      // Dark olive-green algae band right at the waterline
-      float algaeBand = smoothstep(-.58, -.04, hSea) * (1. - smoothstep(.08, .48 + rkMed * .22, hSea)) * isCoast;
+      granite = mix(granite, oysterBrown, oysterMask * .88);
+      float algaeBand = smoothstep(-.58, -.04, hSea) * (1. - smoothstep(.08, .48 + rkMed * .22, hSea)) * (isCoast + isMangrove);
       granite = mix(granite, vec3(.062, .088, .028) * (.68 + .62 * rkFine), algaeBand * .78);
-      // Crisp pale barnacle specks just above the algae band
       float barnacle = smoothstep(.70, .90, rkShell * .55 + rkGrit * .45)
-                     * smoothstep(-.18, .14, hSea) * (1. - smoothstep(.75, 1.55, hSea)) * isCoast;
+                     * smoothstep(-.18, .14, hSea) * (1. - smoothstep(.75, 1.55, hSea)) * (isCoast + isMangrove);
       granite = mix(granite, vec3(.69, .64, .54), barnacle * .68);
-      // Subtle whitish dried salt line right along the top of the splash zone
       float saltLine = exp(-pow((hSea - 1.38 - tideJitter * .35) / .24, 2.)) * isCoast * smoothstep(.35, .78, rkFine);
       granite = mix(granite, vec3(.58, .56, .51), saltLine * .36);
       granite *= 1. - .34 * splashWet;
 
-      // Moss & lichen caps (subtle on coast, dry-free on sand, LUSH emerald-olive on mountains!).
       float mossBase = smoothstep(.38, .78, rN.y + (rkMed - .5) * .30) * smoothstep(.24, .64, rkMac * .55 + rkMed * .45);
-      float mossMask = mossBase * (isCoast * smoothstep(2.0, 6.0, hSea) * .58
-                                 + isBeach * .12
-                                 + isMtn * .92);
+      float mossMask = mossBase * (isCoast * smoothstep(2.0, 6.0, hSea) * .52
+                                 + isBeach * .08
+                                 + isRiver * .45
+                                 + isFall * .95
+                                 + isMtn * .82);
       vec3 mossCol = mix(vec3(.095, .165, .038), vec3(.235, .285, .072), rkFine);
       granite = mix(granite, mossCol, mossMask);
 
@@ -570,11 +646,11 @@ function createRockMaterial(photos, seaLevel) {
                    + .028 * oysterMask * (.55 + rkShell * .65) + .014 * barnacle + .012 * mossMask;
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      roughnessFactor = clamp(rArm.g, .56, .95);
-      roughnessFactor = mix(roughnessFactor, .16, splashWet * .88);
-      roughnessFactor = mix(roughnessFactor, .88, oysterMask * .75);
-      roughnessFactor = mix(roughnessFactor, .94, isBeach * .55);
-      roughnessFactor = mix(roughnessFactor, .95, mossMask * .65);
+      roughnessFactor = clamp(mix(targetRough, rArm.g, .42), .10, .96);
+      roughnessFactor = mix(roughnessFactor, .14, splashWet * .88);
+      roughnessFactor = mix(roughnessFactor, .88, oysterMask * .72);
+      roughnessFactor = mix(roughnessFactor, .94, isBeach * .50);
+      roughnessFactor = mix(roughnessFactor, .95, mossMask * .60);
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       #ifdef RK_NORM
@@ -693,18 +769,21 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       const [sx0, sz0] = toWorld(u + (r2 - 0.5) * 0.45, vWall - (2.7 + 0.7 * r1));
       if (survey(sx0, sz0) > -0.3) {
         const sc = 0.85 + 0.65 * r1;
-        placeProudOnSlope('slab', sx0, sz0, sc * 1.15, sc * 1.05, sc * 0.95, 0.25, sc * 0.28, 0.52, pickTint(r2), (r3 - 0.5) * 0.5, 1);
+        const bZone = r4 > 0.72 ? 6 : r3 > 0.65 ? 5 : 1; // Beach: Arenito (1), Quartzo (5), Diabásio de Maré (6)
+        placeProudOnSlope('slab', sx0, sz0, sc * 1.15, sc * 1.05, sc * 0.95, 0.25, sc * 0.28, 0.52, pickTint(r2), (r3 - 0.5) * 0.5, bZone);
       }
       const [mx, mz] = toWorld(u + (r1 - 0.5) * 0.45, vWall - (1.45 + 0.55 * r2));
       if (survey(mx, mz) > 0.2) {
         const sc = 1.05 + 0.85 * r3;
         const kind = r4 > 0.45 ? 'boulderB' : r4 > 0.2 ? 'wedge' : 'boulderA';
-        placeProudOnSlope(kind, mx, mz, sc * 1.12, sc * (1.05 + 0.35 * r2), sc * 0.95, 0.48, sc * 0.62, 0.42, pickTint(r3), (r1 - 0.5) * 0.85, 1);
+        const bZone = r1 > 0.76 ? 5 : 1;
+        placeProudOnSlope(kind, mx, mz, sc * 1.12, sc * (1.05 + 0.35 * r2), sc * 0.95, 0.48, sc * 0.62, 0.42, pickTint(r3), (r1 - 0.5) * 0.85, bZone);
       }
       const [ux, uz] = toWorld(u + (r3 - 0.5) * 0.55, vWall - (0.72 + 0.35 * r1));
       if (survey(ux, uz) > 0.55) {
         const sc = 0.72 + 0.58 * r2;
-        placeProudOnSlope(r1 > 0.5 ? 'crag' : 'boulderA', ux, uz, sc * 1.15, sc * 0.92, sc * 0.92, 0.38, sc * 0.48, 0.35, pickTint(r1), (r2 - 0.5) * 1.1, 1);
+        const bZone = r2 > 0.74 ? 6 : r3 > 0.62 ? 5 : 1;
+        placeProudOnSlope(r1 > 0.5 ? 'crag' : 'boulderA', ux, uz, sc * 1.15, sc * 0.92, sc * 0.92, 0.38, sc * 0.48, 0.35, pickTint(r1), (r2 - 0.5) * 1.1, bZone);
       }
     }
   }
@@ -729,28 +808,30 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       const [, , sl] = gradAt(x, z, 2.5);
 
       if (h > -1.8 && h < 19.0 && sand < 0.24 && sl > 0.20) {
+        // Coastal / ocean rock variety: 0 (Granito Cracas), 3 (Basalto Submerso), 4 (Coralina), 6 (Diabásio)
+        const cZone = h < 0.6 ? (r3 > 0.5 ? 3 : 4) : (r4 > 0.78 ? 6 : r4 > 0.58 ? 4 : 0);
         if (h < 3.8) {
           const sc = 1.15 + 1.15 * r1;
           placeProudOnSlope(r4 > 0.42 ? 'megaShelf' : 'shelf', x, z,
             sc * (1.05 + 0.35 * r2), sc * (1.0 + 0.45 * r3), sc * (0.95 + 0.3 * r1),
-            0.35, sc * 0.55, 0.28, pickTint(r1), (r2 - 0.5) * 1.1, 0);
+            0.35, sc * 0.55, 0.28, pickTint(r1), (r2 - 0.5) * 1.1, cZone);
         }
         if (sl > 0.42 && r2 > 0.16) {
           const sc = 1.05 + 1.05 * r3;
           placeProudOnSlope(r4 > 0.38 ? 'megaButtress' : 'wall', x, z,
             sc * (1.0 + 0.38 * r1), sc * (1.05 + 0.52 * r2), sc * (0.9 + 0.28 * r3),
-            0.85, sc * 1.85, 0.36, pickTint(r3), (r1 - 0.5) * 0.65, 0);
+            0.85, sc * 1.85, 0.36, pickTint(r3), (r1 - 0.5) * 0.65, cZone);
         } else if (r3 > 0.18) {
           const sc = 1.0 + 1.15 * r2;
           placeProudOnSlope(r4 > 0.42 ? 'megaBoulder' : 'boulderB', x, z,
             sc * (1.0 + 0.35 * r1), sc * (0.95 + 0.45 * r3), sc * (0.95 + 0.3 * r2),
-            0.55, sc * 1.05, 0.30, pickTint(r2), (r3 - 0.5) * 1.4, 0);
+            0.55, sc * 1.05, 0.30, pickTint(r2), (r3 - 0.5) * 1.4, cZone);
         }
         if (r1 > 0.35 && h > -0.6) {
           const sc2 = 1.1 + 1.2 * r4;
           const ox = x + (r2 - 0.5) * 4.5, oz = z + (r3 - 0.5) * 4.5;
           placeProudOnSlope(r3 > 0.5 ? 'wedge' : 'boulderA', ox, oz,
-            sc2 * 1.25, sc2 * 1.0, sc2 * 1.1, 0.42, sc2 * 0.62, 0.38, pickTint(r4), (r1 - 0.5) * 1.2, 0);
+            sc2 * 1.25, sc2 * 1.0, sc2 * 1.1, 0.42, sc2 * 0.62, 0.38, pickTint(r4), (r1 - 0.5) * 1.2, cZone);
         }
       }
 
@@ -789,20 +870,21 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       const minGap = highRidge ? 30 : 38;
       if (mtnPlaced.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
       mtnPlaced.push({ x, z });
+      // Mountain variety: 2 (Gnaisse), 13 (Granito Líquen Prateado), 14 (Laterítica Ocre Ferrosa)
+      const mZone = r4 > 0.72 ? 14 : r3 > 0.62 ? 13 : 2;
       if (highRidge && r4 > 0.45) {
         const sc = 1.05 + 0.85 * r3;
         placeProudOnSlope('mountainSpire', x, z, sc * (0.95 + 0.45 * r1), sc * (1.0 + 0.5 * r2), sc * (0.85 + 0.3 * r3),
-          1.2, sc * 3.2, 0.34, pickTint(r3), (r1 - 0.5) * 0.75, 2);
+          1.2, sc * 3.2, 0.34, pickTint(r3), (r1 - 0.5) * 0.75, mZone);
       } else {
         const sc = 1.15 + 1.05 * r2;
         placeProudOnSlope('mountainSlab', x, z, sc * (1.0 + 0.5 * r3), sc * (0.95 + 0.48 * r1), sc * (0.85 + 0.35 * r2),
-          1.6, sc * 3.6, 0.42, pickTint(r2), (r3 - 0.5) * 0.65, 2);
+          1.6, sc * 3.6, 0.42, pickTint(r2), (r3 - 0.5) * 0.65, mZone);
       }
-      // One subtle companion ridge crag nestled beside the monolith (not a pile of balls!).
       if (r3 > 0.48) {
         const sc2 = 1.6 + 1.5 * r4;
         const ox = x + (r1 - 0.5) * 14, oz = z + (r2 - 0.5) * 14;
-        placeProudOnSlope('crag', ox, oz, sc2 * 1.2, sc2 * 0.9, sc2 * 1.05, 0.6, sc2 * 0.85, 0.32, pickTint(r4), (r2 - 0.5) * 1.2, 2);
+        placeProudOnSlope('crag', ox, oz, sc2 * 1.2, sc2 * 0.9, sc2 * 1.05, 0.6, sc2 * 0.85, 0.32, pickTint(r4), (r2 - 0.5) * 1.2, mZone);
       }
     }
   }
@@ -824,7 +906,7 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       sc2 * 1.15, sc2 * 1.05, sc2 * 1.1, ang + 0.8, 0.04, -0.05, pickTint(s.r2), 0);
   }
 
-  // 4) Clean, monumental waterfall side cliffs (zone = 2, spaced wide so the cascade breathes!).
+  // 4) Clean, monumental waterfall side cliffs (zones 11 = Granito Preto-Musgo, 12 = Fenda c/ Líquen!)
   for (let i = 4; i < riverRows.length - 4; i += 6) {
     const [u, v, nx, nz, h, r] = riverRows[i];
     const drop = riverRows[i - 3][4] - riverRows[i + 3][4];
@@ -840,11 +922,39 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       const [wx, wz] = toWorld(bu, bv);
       const sc = 0.85 + 0.55 * r1;
       placeProudOnSlope(side > 0 ? 'mountainSlab' : 'mountainSpire', wx, wz,
-        sc * 0.95, sc * 1.05, sc * 0.85, 1.0, sc * 2.8, 0.38, pickTint(r2), (r1 - 0.5) * 0.5, 2);
+        sc * 0.95, sc * 1.05, sc * 0.85, 1.0, sc * 2.8, 0.38, pickTint(r2), (r1 - 0.5) * 0.5, side > 0 ? 11 : 12);
     }
   }
 
-  const material = createRockMaterial(photos, seaLevel);
+  // 5) Mangrove estuary mud-oyster rocks & brackish algae slabs (zones 7 & 8)
+  for (let i = 0; i < 24; i++) {
+    const mu = 58 + randomAt(i, 1, 641) * 76;
+    const mv = 166 + randomAt(i, 2, 642) * 52;
+    const [mx, mz] = toWorld(mu, mv);
+    const mh = survey(mx, mz);
+    if (mh < -1.4 || mh > 1.3) continue;
+    const sc = 0.72 + randomAt(i, 3, 643) * 0.95;
+    push(i % 2 === 0 ? 'shelf' : 'boulderA', mx, seaLevel + mh - 0.32, mz, sc * 1.25, sc * 0.72, sc * 1.05,
+      randomAt(i, 4, 644) * 6.283, 0.05, -0.04, 0xf2eee6, i % 2 === 0 ? 8 : 7);
+  }
+
+  // 6) Riverbank & rapids polished cobbles and slick dark slate (zones 9 & 10)
+  for (let i = 8; i < riverRows.length - 8; i += 7) {
+    const [ru, rv, nx, nz, rh, rr] = riverRows[i];
+    if (rh < 0.6) continue;
+    const r1 = randomAt(i, 1, 651), r2 = randomAt(i, 2, 652);
+    const side = i % 2 === 0 ? 1 : -1;
+    const [wx, wz] = toWorld(ru + nx * side * (rr * 0.92), rv + nz * side * (rr * 0.92));
+    const wh = survey(wx, wz);
+    if (wh > rh + 2.2) continue;
+    const sc = 0.68 + 0.78 * r1;
+    push(i % 3 === 0 ? 'slab' : 'boulderB', wx, seaLevel + Math.min(rh, wh) - 0.25, wz, sc * 1.15, sc * 0.68, sc * 0.95,
+      r2 * 6.283, 0.06 * side, -0.04, 0xf5f2ec, i % 2 === 0 ? 9 : 10);
+  }
+
+  const cracasTex = loadRockExtraTex(granitoCracasUrl);
+  const pebTex = loadRockExtraTex(seixosRioUrl);
+  const material = createRockMaterial(photos, seaLevel, { cracasTex, pebTex });
   const geometries = {
     mountainSlab: makeMountainSlabGeometry(),
     mountainSpire: makeMountainSpireGeometry(),
@@ -926,6 +1036,8 @@ export function buildIslandRocks(forest, photos, seaLevel = 0) {
       child.geometry?.dispose();
     }
     material.dispose();
+    cracasTex?.dispose();
+    pebTex?.dispose();
   };
   return root;
 }

@@ -219,7 +219,9 @@ export class DiveChart{
       this.panel.querySelector('.chart-scale').textContent=region?'250 m':'50 m';
       this.selected=0;
     }
-    this.local.parentElement.querySelector('header small').textContent='ANGRA · '+regions[region];
+    const hdrSmall = this.local.parentElement?.querySelector('header small')
+      ?? document.querySelector('#chart-modal header small');
+    if (hdrSmall) hdrSmall.textContent = 'ANGRA · ' + regions[region];
     this.view(0);
     const [a,b]=this.project(x,z);
     this.player.hidden=!inside(a,b);

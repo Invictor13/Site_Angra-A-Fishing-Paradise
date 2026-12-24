@@ -150,6 +150,8 @@ export function computeAttributes(records, previewEquipment = null, previewSetup
     boatStability: Number(sk.boatStability.toFixed(3)),
     boatTurnScale: Number(sk.boatTurnScale.toFixed(3)),
     climateAffinity: Number(sk.climateAffinity.toFixed(3)),
+    snorkelTier: eq.snorkelTier ?? 0,
+    maskClarity: eq.maskClarity ?? 0,
   };
 }
 

@@ -74,8 +74,9 @@ export function createRiverWaterSampler({origin,forward:f,sea=0}){
     const speed=(0.38+fall*1.95)*calm;
     pts[i]={x,z,level:sea+h,halfW,flowX,flowZ,speed,fall,nx,nz};
   }
-  const hit={level:sea,width:0,dist:0,flowX:0,flowZ:0,speed:0,fall:0};
-  return (x,z)=>{
+  const hit={level:sea,width:0,dist:0,flowX:0,flowZ:0,speed:0,fall:0,surge:0};
+  const climate={rain:0,gust:0,surge:0};
+  const sampler=(x,z)=>{
     if(x<minX || x>maxX || z<minZ || z>maxZ)return null;
     let best=null,bestRatio=1.0,bestD2=Infinity;
     for(let i=0;i<pts.length;i++){
@@ -95,13 +96,23 @@ export function createRiverWaterSampler({origin,forward:f,sea=0}){
       }
     }
     if(!best)return null;
-    hit.level=best.level;
+    // Dynamic Serra do Mar weather response: dry spell (-0.06 m) -> heavy storm flood (+0.42 m)
+    const floodShift=(-0.06+climate.surge*0.48)*Math.min(1,Math.max(0,(best.level-sea-0.08)/0.78));
+    const flowBoost=1.0+climate.surge*1.15+climate.gust*0.18;
+    hit.level=best.level+floodShift;
     hit.width=best.halfW;
     hit.dist=bestRatio;
     hit.flowX=best.flowX;
     hit.flowZ=best.flowZ;
-    hit.speed=best.speed*(1-0.35*bestRatio);
+    hit.speed=best.speed*(1-0.35*bestRatio)*flowBoost;
     hit.fall=best.fall;
+    hit.surge=climate.surge;
     return hit;
   };
+  sampler.setClimate=(rain=0,gust=0,surge=rain)=>{
+    climate.rain=rain;
+    climate.gust=gust;
+    climate.surge=surge;
+  };
+  return sampler;
 }

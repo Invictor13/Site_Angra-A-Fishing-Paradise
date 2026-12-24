@@ -9,6 +9,8 @@ import {
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise, randomAt } from './seabed-field.js';
 import { riverRows } from './ilha-velha-aguas.js';
+import { buildTrailsAndClimbs } from './ilha-velha-escalada.js';
+import { getSharedTexture } from './shared-textures.js';
 
 // 8 dedicated high-resolution Atlantic Forest botanical textures (zero white halo!)
 import fernUrl from '../../modelos/Ambientes/ilha-velha/mata/samambaia-xaxim.png';
@@ -34,8 +36,7 @@ export const FOREST_TRAILS = [
     baseWidth: 1.60,
     pts: [
       [382, 105], [368, 110], [352, 116], [334, 124], [312, 135],
-      [288, 149], [262, 165], [236, 178], [212, 188], [192, 190],
-      [182, 196], [172, 199], [165, 198.5],
+      [288, 149], [262, 165], [236, 178], [220, 184], [209, 187.8],
     ],
     cobble: [[0.44, 0.62]],
     bamboo: [[0.12, 0.42], [0.74, 0.88]],
@@ -61,17 +62,93 @@ export const FOREST_TRAILS = [
     pts: [
       [536, 136], [547, 143], [558, 150], [574, 160], [594, 171],
       [616, 184], [632, 191.5], [642, 195],
+      [656, 204], [672, 216], [690, 224], [708, 232], [722, 246], [728, 262],
     ],
-    cobble: [[0.42, 0.62]],
-    bamboo: [[0.18, 0.42], [0.68, 0.90]],
-    clay: [[0.48, 0.96]],
-    mossCenter: [[0.22, 0.38]],
-    blazes: [0.12, 0.56],
-    clearing: [0.0, 0.06, 0.90, 1.0],
+    cobble: [[0.28, 0.42]],
+    bamboo: [[0.14, 0.34], [0.58, 0.80]],
+    clay: [[0.36, 0.92]],
+    mossCenter: [[0.16, 0.32]],
+    blazes: [0.08, 0.34, 0.62, 0.86],
+    clearing: [0.0, 0.05, 0.92, 1.0],
+  },
+  {
+    // Trilha da Foz do Mangue -> Mirante do Mangue (west coastal headland)
+    id: 'mangue',
+    hasRibbon: true,
+    baseWidth: 1.45,
+    pts: [
+      [153.5, 193], [144, 189], [132, 186], [124, 180],
+    ],
+    cobble: [], bamboo: [], clay: [[0.1, 0.9]], mossCenter: [[0.2, 0.7]], blazes: [0.5], clearing: [0.0, 0.1, 0.82, 1.0],
+  },
+  {
+    // Trilha da Ponta Nordeste -> Mirante dos Pescadores (coastal bluff east of village)
+    id: 'costa_leste',
+    hasRibbon: true,
+    baseWidth: 1.42,
+    pts: [
+      [536, 136], [552, 140], [568, 144], [584, 146], [600, 148], [614, 154],
+    ],
+    cobble: [[0.25, 0.45]], bamboo: [[0.55, 0.82]], clay: [[0.15, 0.92]], mossCenter: [], blazes: [0.32, 0.74], clearing: [0.0, 0.08, 0.88, 1.0],
+  },
+  {
+    // Loop da Serra: behind the chapel -> gentle ridge (max 12°, 100% dry!) -> Ponte da Serra!
+    id: 'serra',
+    hasRibbon: true,
+    baseWidth: 1.48,
+    pts: [
+      [449, 158], [449, 174], [444, 192], [428, 208], [404, 222],
+      [376, 236], [352, 248], [334, 258], [320, 268],
+    ],
+    cobble: [[0.12, 0.28]], bamboo: [[0.34, 0.56]], clay: [[0.20, 0.95]], mossCenter: [[0.42, 0.78]], blazes: [0.15, 0.45, 0.76], clearing: [0.0, 0.06, 0.92, 1.0],
+  },
+  {
+    // Waterfall Trail Patamar 1: dry south-east bank (max 18°, ZERO river wading!) -> Ponte da Serra / Passarela do Cânion
+    id: 'cachoeira_base',
+    hasRibbon: true,
+    baseWidth: 1.48,
+    pts: [
+      [217.5, 224], [228, 228], [239, 232], [249, 238], [254, 248], [260, 259],
+      [270, 268], [284, 276], [299, 283], [314, 292],
+    ],
+    cobble: [[0.16, 0.34], [0.68, 0.86]], bamboo: [[0.38, 0.58]], clay: [[0.12, 0.92]], mossCenter: [[0.28, 0.72]], blazes: [0.14, 0.50, 0.86], clearing: [0.0, 0.05, 0.94, 1.0],
+  },
+  {
+    // Waterfall Trail Patamar 2: flat dry terrace (~38-39m) -> Ponte da Queda do Cipó
+    id: 'cachoeira_m2',
+    hasRibbon: true,
+    baseWidth: 1.48,
+    pts: [[342, 314], [339, 319], [335, 323], [331, 326]],
+    cobble: [[0.2, 0.8]], bamboo: [], clay: [], mossCenter: [[0.2, 0.8]], blazes: [0.5], clearing: [0.0, 0.15, 0.85, 1.0],
+  },
+  {
+    // Waterfall Trail Patamar 3: flat dry west terrace (~59-61m!) -> Ponte das Bromélias
+    id: 'cachoeira_m3',
+    hasRibbon: true,
+    baseWidth: 1.48,
+    pts: [[298, 355], [300, 360], [302, 364], [303, 368]],
+    cobble: [[0.15, 0.75]], bamboo: [], clay: [], mossCenter: [[0.25, 0.8]], blazes: [0.5], clearing: [0.0, 0.15, 0.85, 1.0],
+  },
+  {
+    // Waterfall Summit Trail: gentle dry ridge (107-110m, max 17°!) -> Mirante do Topo da Cachoeira
+    id: 'cachoeira_topo',
+    hasRibbon: true,
+    baseWidth: 1.55,
+    pts: [[336, 404], [335, 409], [334, 415], [332, 420]],
+    cobble: [[0.2, 0.8]], bamboo: [], clay: [], mossCenter: [], blazes: [], clearing: [0.0, 1.0],
   },
 ];
 
 const BRIDGE_CORRIDOR = [[165, 197.5], [165, 216.5]];
+const RAMP_A_CORRIDOR = [[152.5, 192.5], [155.5, 194.2], [165, 198.5]];
+const RAMP_B_CORRIDOR = [
+  [165, 198.5], [172, 198.8], [178.5, 197.2], [184.5, 194.2],
+  [190.5, 190.8], [196.5, 188.5], [202.5, 187.5], [209.5, 187.8],
+];
+const SERRA_BRIDGE = [[320, 268], [320, 276], [318, 284], [314, 292]];
+const CANYON_WALK = [[314, 292], [328, 294], [338, 299], [342, 306]];
+const CIPO_BRIDGE = [[331, 326], [316, 330], [302, 335], [296, 340]];
+const BROM_BRIDGE = [[303, 368], [316, 369], [328, 369], [333, 370]];
 
 function distToPolyline(u, v, pts) {
   let best2 = Infinity;
@@ -87,16 +164,53 @@ function distToPolyline(u, v, pts) {
   return sqrt(best2);
 }
 
+function computeBBox(pts) {
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const u = pts[i][0], v = pts[i][1];
+    if (u < minU) minU = u; if (u > maxU) maxU = u;
+    if (v < minV) minV = v; if (v > maxV) maxV = v;
+  }
+  return { pts, minU, maxU, minV, maxV };
+}
+
+const TRAIL_BBOXES = [
+  computeBBox(BRIDGE_CORRIDOR),
+  computeBBox(RAMP_A_CORRIDOR),
+  computeBBox(RAMP_B_CORRIDOR),
+  computeBBox(SERRA_BRIDGE),
+  computeBBox(CANYON_WALK),
+  computeBBox(CIPO_BRIDGE),
+  computeBBox(BROM_BRIDGE),
+  ...FOREST_TRAILS.map(t => computeBBox(t.pts)),
+];
+
+function bboxLowerBound(u, v, b) {
+  const dx = u < b.minU ? b.minU - u : u > b.maxU ? u - b.maxU : 0;
+  const dz = v < b.minV ? b.minV - v : v > b.maxV ? v - b.maxV : 0;
+  return dx * dx + dz * dz;
+}
+
 /** Shortest horizontal distance (metres) in survey (u,v) space to any trail, bridge, boardwalk or veranda. */
 export function distToForestTrail(u, v) {
-  let best = distToPolyline(u, v, BRIDGE_CORRIDOR);
-  for (let i = 0; i < FOREST_TRAILS.length; i++) {
-    const d = distToPolyline(u, v, FOREST_TRAILS[i].pts);
-    if (d < best) best = d;
+  let best2 = Infinity;
+  for (let i = 0; i < TRAIL_BBOXES.length; i++) {
+    const b = TRAIL_BBOXES[i];
+    if (bboxLowerBound(u, v, b) >= best2) continue;
+    const pts = b.pts;
+    for (let j = 1; j < pts.length; j++) {
+      const x0 = pts[j - 1][0], z0 = pts[j - 1][1];
+      const dx = pts[j][0] - x0, dz = pts[j][1] - z0;
+      const d2 = dx * dx + dz * dz;
+      const t = d2 > 1e-6 ? max(0, min(1, ((u - x0) * dx + (v - z0) * dz) / d2)) : 0;
+      const px = u - x0 - t * dx, pz = v - z0 - t * dz;
+      const dist2 = px * px + pz * pz;
+      if (dist2 < best2) best2 = dist2;
+    }
   }
+  const best = sqrt(best2);
   const padD = hypot(u - 211.5, v - 225.5) - 4.6;
-  if (padD < best) best = max(0, padD);
-  return best;
+  return padD < best ? max(0, padD) : best;
 }
 
 function distToRiverChannel(u, v) {
@@ -184,7 +298,7 @@ function sampleTrail(spec, O, F, sea, survey, spacing = 1.05) {
     const wLen = max(1e-5, hypot(dx, dz));
     const tx = dx / wLen, tz = dz / wLen;
     const rx = -tz, rz = tx;
-    const endMask = sin(frac * PI);
+    const endMask = sin(frac * PI) * (spec.id === 'oeste' && frac > 0.78 ? 0 : 1);
     const meander = spec.hasRibbon
       ? (0.32 * sin(frac * totalLen * 0.16 + 0.9) + 0.20 * sin(frac * totalLen * 0.35 + 2.4)) * endMask
       : 0;
@@ -415,7 +529,9 @@ function buildTrailRibbons(trails, sea, survey, dirtTex, litterTex, mossTex, soi
       const sp = samples[i];
       const breath = 0.88 + 0.20 * sin(sp.s * 0.16 + ti * 1.9) + 0.12 * sin(sp.s * 0.43 + ti * 0.7);
       const halfSpan = halfBase * breath * 1.85;
-      const endFade = min(1, i / 4.5, (samples.length - 1 - i) / 6.0);
+      const endFade = spec.id === 'oeste' && i > samples.length - 18
+        ? min(1, i / 4.5)
+        : min(1, i / 4.5, (samples.length - 1 - i) / 6.0);
       const beachFade = sp.h < 3.6 ? (1.0 - smoothstep(0.28, 0.68, sp.sand)) : 1.0;
       const keep = endFade * beachFade;
 
@@ -429,7 +545,8 @@ function buildTrailRibbons(trails, sea, survey, dirtTex, litterTex, mossTex, soi
         const clampedH = centerH + max(-0.26, min(0.26, rawH - centerH));
         const rut = Math.exp(-Math.pow((absT - 0.22) / 0.18, 2)) * 0.020;
         const crown = Math.exp(-Math.pow(absT / 0.28, 2)) * 0.024;
-        const lift = (0.042 + crown - rut) * smoothstep(0.0, 0.3, keep);
+        const bridgeLift = spec.id === 'oeste' && sp.u < 224 ? 0.06 : 0.0;
+        const lift = (0.042 + bridgeLift + crown - rut) * smoothstep(0.0, 0.3, keep);
 
         pos.push(wx, clampedH + lift, wz);
         norm.push(0, 1, 0);
@@ -810,12 +927,14 @@ function pushAtlasQuadSimple(pos, uv, a, b, c, d) {
 // Xaxim Tree-Fern (Dicksonia sellowiana — thick fibrous trunk + real samambaia-xaxim.png crown!)
 function makeXaximGeos() {
   const trunkPos = [], trunkUv = [], leafPos = [], leafUv = [];
-  const h = 3.4, segs = 6, sides = 8;
+  const h = 3.4, segs = 7, sides = 8;
   let prev = null;
   for (let s = 0; s <= segs; s++) {
     const t = s / segs;
-    const cx = 0.18 * t * t, cy = h * t;
-    const rad = 0.18 * (1.18 - t * 0.25);
+    const cy = -1.45 + (h + 1.45) * t;
+    const ht = max(0, cy / h);
+    const cx = 0.18 * ht * ht;
+    const rad = 0.18 * (1.26 - ht * 0.30);
     const ring = [];
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * PI * 2;
@@ -866,12 +985,14 @@ function makeXaximGeos() {
 // Juçara Palm (Euterpe edulis — slender ringed stipe + real palmeira-jucara.png fronds!)
 function makeJucaraGeos() {
   const trunkPos = [], trunkUv = [], leafPos = [], leafUv = [];
-  const h = 5.4, segs = 7, sides = 8;
+  const h = 5.4, segs = 8, sides = 8;
   let prev = null;
   for (let s = 0; s <= segs; s++) {
     const t = s / segs;
-    const cx = 0.42 * t * t, cy = h * t;
-    const rad = 0.088 * (1.22 - t * 0.45);
+    const cy = -1.85 + (h + 1.85) * t;
+    const ht = max(0, cy / h);
+    const cx = 0.42 * ht * ht;
+    const rad = 0.088 * (1.34 - ht * 0.52);
     const ring = [];
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * PI * 2;
@@ -926,12 +1047,14 @@ function makeTaquaraGeos() {
   for (let k = 0; k < culms; k++) {
     const ox = (k - 2) * 0.14, oz = ((k * 3) % 5 - 2) * 0.09;
     const h = 5.4 + (k % 3) * 0.85, archX = 1.85 + (k % 2) * 0.55, archZ = ((k % 3) - 1) * 0.30;
-    const segs = 7, sides = 6;
+    const segs = 8, sides = 6;
     let prev = null;
     for (let s = 0; s <= segs; s++) {
       const t = s / segs;
-      const cx = ox + archX * t * t, cy = h * t - t * t * 0.62, cz = oz + archZ * t;
-      const rad = 0.032 * (1 - t * 0.52);
+      const cy = -1.25 + (h + 1.25) * t - max(0, t - 0.18) * max(0, t - 0.18) * 0.72;
+      const ht = max(0, cy / h);
+      const cx = ox + archX * ht * ht, cz = oz + archZ * ht;
+      const rad = 0.032 * (1.12 - ht * 0.58);
       const ring = [];
       for (let i = 0; i <= sides; i++) {
         const a = (i / sides) * PI * 2;
@@ -976,15 +1099,17 @@ function makeTaquaraGeos() {
 function makeCanopyTreeGeos(medium = false) {
   const trunkPos = [], trunkUv = [], leafPos = [], leafUv = [];
   const h = medium ? 10.2 : 15.2;
-  const segs = 7, sides = 8;
+  const segs = 8, sides = 8;
   const leanX = medium ? 0.58 : 1.05;
   let prev = null;
   for (let s = 0; s <= segs; s++) {
     const t = s / segs;
-    const cx = leanX * t * t + 0.18 * sin(t * PI * 1.9);
-    const cy = h * t * 0.80;
-    const cz = 0.20 * sin(t * PI * 1.3);
-    const rad = (medium ? 0.16 : 0.28) * (1.42 - t * 0.68);
+    const cy = -2.25 + (h * 0.90 + 2.25) * t;
+    const ht = max(0, cy / (h * 0.90));
+    const cx = leanX * ht * ht + 0.18 * sin(ht * PI * 1.9);
+    const cz = 0.20 * sin(ht * PI * 1.3);
+    const flare = cy < 0.35 ? (0.35 - cy) * 0.22 : 0;
+    const rad = (medium ? 0.16 : 0.28) * (1.42 - ht * 0.68 + flare);
     const ring = [];
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * PI * 2;
@@ -999,42 +1124,88 @@ function makeCanopyTreeGeos(medium = false) {
     }
     prev = ring;
   }
-  const crownX = leanX * 0.85, crownY = h * 0.78;
+  const crownX = leanX * 0.85, crownY = h * 0.80;
   const radius = medium ? 2.95 : 4.55;
-  // Bowed 3D vertical/tilted domes so crowns read thick & sculptural from EVERY angle (zero razor lines!)
-  const domeFans = medium ? 9 : 13;
+  // 4 organic inner forked boughs connecting trunk directly into the crown core (zero floating foliage from below!)
+  const boughCount = medium ? 3 : 4;
+  for (let b = 0; b < boughCount; b++) {
+    const ba = (b / boughCount) * PI * 2 + 0.42;
+    const bStartY = h * 0.62;
+    const bStartX = leanX * 0.48, bStartZ = 0.08 * sin(b * 2.1);
+    const bEndX = crownX + cos(ba) * radius * 0.56;
+    const bEndY = crownY + radius * (0.28 + 0.14 * (b % 2));
+    const bEndZ = sin(ba) * radius * 0.56;
+    const bSegs = 3, bSides = 5;
+    let bPrev = null;
+    for (let s = 0; s <= bSegs; s++) {
+      const bt = s / bSegs;
+      const bx = bStartX + (bEndX - bStartX) * bt;
+      const by = bStartY + (bEndY - bStartY) * bt + sin(bt * PI) * 0.22;
+      const bz = bStartZ + (bEndZ - bStartZ) * bt;
+      const br = (medium ? 0.085 : 0.14) * (1 - bt * 0.58);
+      const ring = [];
+      for (let i = 0; i <= bSides; i++) {
+        const a = (i / bSides) * PI * 2;
+        ring.push([bx + cos(a) * br, by, bz + sin(a) * br, i / bSides, bt * 2.0]);
+      }
+      if (bPrev) {
+        for (let i = 0; i < bSides; i++) {
+          const a = bPrev[i], bb = bPrev[i + 1], cc = ring[i + 1], d = ring[i];
+          trunkPos.push(a[0], a[1], a[2], d[0], d[1], d[2], cc[0], cc[1], cc[2], a[0], a[1], a[2], cc[0], cc[1], cc[2], bb[0], bb[1], bb[2]);
+          trunkUv.push(a[3], a[4], d[3], d[4], cc[3], cc[4], a[3], a[4], cc[3], cc[4], bb[3], bb[4]);
+        }
+      }
+      bPrev = ring;
+    }
+  }
+  // Bowed 3D vertical/tilted domes anchored tightly around the upper trunk (ZERO floating detached stems!)
+  const domeFans = medium ? 10 : 15;
   for (let i = 0; i < domeFans; i++) {
     const angle = i * 2.39996;
     const dx = cos(angle), dz = sin(angle);
-    const tierY = ((i % 3) - 0.8) * radius * 0.22;
+    const tierY = ((i % 3) - 0.5) * radius * 0.20;
     pushBowedBranchCard(
       leafPos, leafUv,
-      crownX + dx * radius * 0.14,
-      crownY - radius * 0.34 + tierY,
-      dz * radius * 0.14,
+      crownX + dx * radius * 0.06,
+      crownY - radius * 0.12 + tierY,
+      dz * radius * 0.06,
       dx, dz,
-      radius * 0.68,
+      radius * 0.72,
       radius * 1.15,
-      radius * 0.38,
-      radius * 0.28
+      radius * 0.34,
+      radius * 0.42
     );
   }
-  // Curved outer canopy clusters forming a lush 3D rounded silhouette overhead
-  const outer = medium ? 7 : 10;
+  // Curved outer canopy clusters pulled snugly onto the trunk crown
+  const outer = medium ? 8 : 12;
   for (let i = 0; i < outer; i++) {
     const a = i * 2.39996 + 0.65;
     const dx = cos(a), dz = sin(a);
     pushBowedBranchCard(
       leafPos, leafUv,
-      crownX + dx * radius * 0.42,
-      crownY - radius * 0.16 + ((i % 2) * 0.35),
-      dz * radius * 0.42,
+      crownX + dx * radius * 0.20,
+      crownY - radius * 0.18 + ((i % 2) * 0.36),
+      dz * radius * 0.20,
       dx, dz,
+      radius * 0.60,
+      radius * 0.94,
       radius * 0.56,
-      radius * 0.92,
-      radius * 0.52,
-      radius * 0.22
+      radius * 0.36
     );
+  }
+  // Arched upper cap shells so crowns read lush & volumetric even from flight mode!
+  const capCount = medium ? 3 : 4;
+  for (let c = 0; c < capCount; c++) {
+    const ca = (c / capCount) * PI * 2 + 0.3;
+    const dx = cos(ca), dz = sin(ca), rx = -dz, rz = dx;
+    const hw = radius * 0.66, cy = crownY + radius * 0.62 + (c % 2) * 0.22;
+    const ox = crownX + dx * radius * 0.16, oz = dz * radius * 0.16;
+    pushQuadUV(leafPos, leafUv,
+      [ox - dx * hw - rx * hw, cy - 0.32, oz - dz * hw - rz * hw],
+      [ox + dx * hw - rx * hw, cy + 0.12, oz + dz * hw - rz * hw],
+      [ox + dx * hw + rx * hw, cy + 0.12, oz + dz * hw + rz * hw],
+      [ox - dx * hw + rx * hw, cy - 0.32, oz - dz * hw + rz * hw],
+      0, 0, 1, 1);
   }
   const trunkGeo = new BufferGeometry();
   trunkGeo.setAttribute('position', new Float32BufferAttribute(trunkPos, 3));
@@ -1044,6 +1215,16 @@ function makeCanopyTreeGeos(medium = false) {
   leafGeo.setAttribute('position', new Float32BufferAttribute(leafPos, 3));
   leafGeo.setAttribute('uv', new Float32BufferAttribute(leafUv, 2));
   leafGeo.computeVertexNormals();
+  // Soft outward spherical canopy normals so every curved leaf shell catches rounded 3D sunlight!
+  const lp = leafGeo.attributes.position, ln = leafGeo.attributes.normal;
+  for (let i = 0; i < lp.count; i++) {
+    const sx = lp.getX(i) - crownX;
+    const sy = (lp.getY(i) - (crownY + radius * 0.22)) + radius * 0.45;
+    const sz = lp.getZ(i);
+    const len = hypot(sx, sy, sz) || 1;
+    ln.setXYZ(i, sx / len, sy / len, sz / len);
+  }
+  ln.needsUpdate = true;
   return { trunkGeo, leafGeo };
 }
 
@@ -1096,7 +1277,7 @@ function makeInteractiveFoliageMat(map, amp, speed, pushStr, cacheKey, alphaTest
       gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze*haze*vFogDepth*vFogDepth));`
     );
   };
-  mat.customProgramCacheKey = () => cacheKey;
+  mat.customProgramCacheKey = () => 'ilha-mat-foliage-shared';
   return mat;
 }
 
@@ -1115,7 +1296,7 @@ function makePhotoBarkMat(barkTex, tintHex, cacheKey) {
       gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze*haze*vFogDepth*vFogDepth));`
     );
   };
-  mat.customProgramCacheKey = () => cacheKey;
+  mat.customProgramCacheKey = () => 'ilha-bark-shared';
   return mat;
 }
 
@@ -1200,7 +1381,7 @@ function makeCobbleOrBoulderMat(maps, mossTex, key) {
       diffuseColor.rgb = mix(stoneCol, mossTexCol * 1.12, moss * 0.88);`
     );
   };
-  mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => 'ilha-cobble-shared';
   return mat;
 }
 
@@ -1248,7 +1429,7 @@ function makeStaticMat(cacheKey) {
       gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze*haze*vFogDepth*vFogDepth));`
     );
   };
-  mat.customProgramCacheKey = () => cacheKey;
+  mat.customProgramCacheKey = () => 'ilha-static-shared';
   return mat;
 }
 
@@ -1261,14 +1442,7 @@ export function buildForestTrails(forest, maps) {
   const disposables = [];
   const track = (item) => { if (item) disposables.push(item); return item; };
 
-  const loadTex = (url, srgb = true, repeat = false) => {
-    if (typeof document === 'undefined' || !url) return null;
-    const t = track(new TextureLoader().load(url));
-    t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
-    t.anisotropy = 8;
-    if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
-    return t;
-  };
+  const loadTex = (url, srgb = true, repeat = false) => getSharedTexture(url, { srgb, repeat, anisotropy: 4 });
   const makeDepth = tex => tex ? track(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: tex, alphaTest: 0.42, side: DoubleSide })) : null;
 
   const fernTex = loadTex(fernUrl, true, false);
@@ -1282,6 +1456,10 @@ export function buildForestTrails(forest, maps) {
   const raboTex = loadTex(raboUrl, true, false);
   const peperomiaTex = loadTex(peperomiaUrl, true, false);
 
+  const minGround = (wx, wz, rad = 0.6) => min(
+    survey(wx, wz) ?? 0, survey(wx + rad, wz) ?? 99, survey(wx - rad, wz) ?? 99,
+    survey(wx, wz + rad) ?? 99, survey(wx, wz - rad) ?? 99
+  );
   const isClearOfVillageAndBeach = (wx, wz, minH = 1.0) => {
     const h = survey(wx, wz);
     if (h === null || h < minH) return false;
@@ -1327,9 +1505,9 @@ export function buildForestTrails(forest, maps) {
       for (const side of [-1, 1]) {
         const grove = side < 0 ? groveL : groveR;
 
-        // Dense creeping groundcover carpet right along the trail border
+        // Dense creeping groundcover carpet right along the trail border (leaner overlap with 10 trails!)
         if (!boardwalkOnly) {
-          const gCount = 4 + floor(rnd(12 + side) * 3.4);
+          const gCount = 2 + floor(rnd(12 + side) * 2.4);
           for (let k = 0; k < gCount; k++) {
             const sp2 = powClamp(rnd(14 + k), 0, 1);
             const off = side * (halfBase + 0.30 + Math.pow(sp2, 1.6) * 3.4);
@@ -1439,8 +1617,10 @@ export function buildForestTrails(forest, maps) {
         const off = side * (halfBase + 1.15 + rnd(162) * 3.8);
         const bx = sp.x + sp.rx * off, bz = sp.z + sp.rz * off;
         if (isPlaceable(bx, bz, halfBase + 0.98, 1.05)) {
+          const [bu, bv] = toSurveyUV(bx, bz, O, F);
+          if (bu > 151 && bu < 215 && bv > 183.5 && bv < 202.5) continue;
           const sc = 0.55 + rnd(165) * 0.95;
-          boulders.push({ x: bx, y: sea + (survey(bx, bz) ?? sp.h) - 0.08 * sc, z: bz, ry: rnd(166) * PI * 2, rx: (rnd(167) - 0.5) * 0.25, rz: (rnd(168) - 0.5) * 0.25, sx: sc * (0.85 + rnd(169) * 0.5), sy: sc * (0.72 + rnd(170) * 0.4), sz: sc * (0.85 + rnd(171) * 0.5) });
+          boulders.push({ x: bx, y: sea + minGround(bx, bz, sc * 0.62) - 0.14 * sc, z: bz, ry: rnd(166) * PI * 2, rx: (rnd(167) - 0.5) * 0.22, rz: (rnd(168) - 0.5) * 0.22, sx: sc * (0.85 + rnd(169) * 0.5), sy: sc * (0.72 + rnd(170) * 0.4), sz: sc * (0.85 + rnd(171) * 0.5) });
         }
       }
       if (rnd(180) < 0.16) {
@@ -1531,8 +1711,8 @@ export function buildForestTrails(forest, maps) {
 
       const [cu, cv] = toSurveyUV(wx, wz, O, F);
       const dTrailCell = distToForestTrail(cu, cv);
-      const trailBoost = dTrailCell < 8 ? 4 : dTrailCell < 18 ? 2 : 0;
-      const subCount = 5 + trailBoost + floor(rnd(4) * (3.4 + grove * 3.0));
+      const trailBoost = dTrailCell < 8 ? 1 : 0;
+      const subCount = 4 + trailBoost + floor(rnd(4) * (2.6 + grove * 2.4));
       for (let k = 0; k < subCount; k++) {
         const sx = wx + (rnd(10 + k) - 0.5) * 4.8, sz = wz + (rnd(16 + k) - 0.5) * 4.8;
         if (!isIslandForestSoil(sx, sz)) continue;
@@ -1564,7 +1744,7 @@ export function buildForestTrails(forest, maps) {
       }
       else if (accent < 0.59) {
         const sc = 0.62 + rnd(59) * 0.95;
-        boulders.push({ x: wx, y: wy - 0.08 * sc, z: wz, ry: rnd(60) * PI * 2, rx: (rnd(61) - 0.5) * 0.25, rz: (rnd(62) - 0.5) * 0.25, sx: sc * (0.85 + rnd(63) * 0.5), sy: sc * (0.72 + rnd(64) * 0.4), sz: sc * (0.85 + rnd(65) * 0.5) });
+        boulders.push({ x: wx, y: sea + minGround(wx, wz, sc * 0.62) - 0.14 * sc, z: wz, ry: rnd(60) * PI * 2, rx: (rnd(61) - 0.5) * 0.22, rz: (rnd(62) - 0.5) * 0.22, sx: sc * (0.85 + rnd(63) * 0.5), sy: sc * (0.72 + rnd(64) * 0.4), sz: sc * (0.85 + rnd(65) * 0.5) });
       }
 
       if (rnd(75) < 0.48 && h < 56) {
@@ -1619,103 +1799,103 @@ export function buildForestTrails(forest, maps) {
   }
 
   spawn('Ilha Velha · Dormentes da Trilha', makeTimberStepGeo(), makeStaticMat('ilha-trail-step-v6'), steps,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.s, 1.0, 1.0); });
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.s, 1.0, 1.0); }, false, null, 75);
   spawn('Ilha Velha · Calçamento Musgoso', makeCobbleGeo(), makeCobbleOrBoulderMat(maps, mossTex, 'ilha-trail-cobble-v7'), cobbles,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.sx, p.sy, p.sz); });
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.sx, p.sy, p.sz); }, false, null, 85);
   spawn('Ilha Velha · Matacões Musgosos', makeMossyBoulderGeo(), makeCobbleOrBoulderMat(maps, mossTex, 'ilha-trail-boulder-v7'), boulders,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(p.rx, p.ry, p.rz); o.scale.set(p.sx, p.sy, p.sz); }, true);
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(p.rx, p.ry, p.rz); o.scale.set(p.sx, p.sy, p.sz); }, false, null, 125);
   spawn('Ilha Velha · Troncos Caídos', makeFallenLogGeo(), makePhotoBarkMat(barkTex, 0x8f8a78, 'ilha-bark-log-v7'), logs,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); }, true);
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); }, false, null, 95);
   spawn('Ilha Velha · Cogumelos da Mata', makeMushroomClusterGeo(), makeStaticMat('ilha-mush-v7'), mushrooms,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); });
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); }, false, null, 45);
   spawn('Ilha Velha · Orelhas-de-pau', makeShelfFungiGeo(), makeStaticMat('ilha-shelf-fungi-v7'), shelfFungi,
-    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); });
+    (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); }, false, null, 45);
 
   if (groundTex) {
     const m = makeInteractiveFoliageMat(groundTex, 0.020, 2.05, 0.36, 'ilha-mat-ground-v7', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Rasteira e Bromélia', makeGroundcoverGeo(), m, groundcovers,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 58);
   }
   if (peperomiaTex) {
     const m = makeInteractiveFoliageMat(peperomiaTex, 0.016, 2.15, 0.34, 'ilha-mat-peperomia-v7', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Peperômia Listrada', makeLowCarpetGeo(0.42, 0.56), m, peperomias,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 52);
   }
   if (raboTex) {
     const m = makeInteractiveFoliageMat(raboTex, 0.018, 2.10, 0.36, 'ilha-mat-rabo-v7', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Rabo-de-gato Rasteiro', makeLowCarpetGeo(0.46, 0.62), m, rabos,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 52);
   }
   if (calatheaTex) {
     const m = makeInteractiveFoliageMat(calatheaTex, 0.026, 1.55, 0.44, 'ilha-mat-calathea-v6', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Caetê / Calatéia', makeCalatheaGeo(), m, calatheas,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 85);
   }
   if (fernTex) {
     const m = makeInteractiveFoliageMat(fernTex, 0.032, 1.85, 0.46, 'ilha-mat-fern-v6', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Samambaias Nativas', makeFernRosetteGeo(), m, ferns,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 82);
   }
   if (fernTex && seedlings.length) {
     const m = makeInteractiveFoliageMat(fernTex, 0.024, 1.95, 0.40, 'ilha-mat-muda-samambaia-v1', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Mudas e Samambaia Baixa', makeSeedlingGeo(), m, seedlings,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 120);
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 60);
   }
   if (shrubTex) {
     const m = makeInteractiveFoliageMat(shrubTex, 0.026, 1.40, 0.34, 'ilha-mat-shrub-v6', 0.42);
     interactiveMats.push(m);
     spawn('Ilha Velha · Arbustos da Mata', makeShrubGeo(), m, shrubs,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.s, p.s * (0.86 + (p.ry % 0.32)), p.s); col.setRGB(p.tint, p.tint, p.tint); }, true, makeDepth(shrubTex));
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.set(p.s, p.s * (0.86 + (p.ry % 0.32)), p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 98);
   }
   if (xaxims.length) {
     const { trunkGeo, leafGeo } = makeXaximGeos();
     spawn('Ilha Velha · Troncos de Xaxim', trunkGeo, makePhotoBarkMat(barkTex, 0x5c4f3d, 'ilha-bark-xaxim-v6'), xaxims,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true);
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 150);
     if (fernTex) {
       const m = makeInteractiveFoliageMat(fernTex, 0.044, 1.15, 0.0, 'ilha-mat-xaxim-leaf-v6', 0.42);
       interactiveMats.push(m);
       spawn('Ilha Velha · Frondes de Xaxim', leafGeo, m, xaxims,
-        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true, makeDepth(fernTex));
+        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 150);
     } else leafGeo.dispose();
   }
   if (jucaras.length) {
     const { trunkGeo, leafGeo } = makeJucaraGeos();
     spawn('Ilha Velha · Estipes de Juçara', trunkGeo, makePhotoBarkMat(barkTex, 0xa8a496, 'ilha-bark-jucara-v6'), jucaras,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true);
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 165);
     if (jucaraTex) {
       const m = makeInteractiveFoliageMat(jucaraTex, 0.048, 1.05, 0.0, 'ilha-mat-jucara-leaf-v6', 0.42);
       interactiveMats.push(m);
       spawn('Ilha Velha · Frondes de Juçara', leafGeo, m, jucaras,
-        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true, makeDepth(jucaraTex));
+        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 165);
     } else leafGeo.dispose();
   }
   if (taquaras.length) {
     const { stemGeo, leafGeo } = makeTaquaraGeos();
     spawn('Ilha Velha · Colmos de Taquara', stemGeo, makePhotoBarkMat(barkTex, 0x8ea05a, 'ilha-bark-taquara-v6'), taquaras,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true);
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 110);
     if (taquaraTex) {
       const m = makeInteractiveFoliageMat(taquaraTex, 0.038, 1.18, 0.0, 'ilha-mat-taquara-leaf-v6', 0.42);
       interactiveMats.push(m);
       spawn('Ilha Velha · Folhas de Taquara', leafGeo, m, taquaras,
-        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); });
+        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, false, null, 110);
     } else leafGeo.dispose();
   }
   for (const [label, isMed, list] of [['Médias', true, medTrees], ['Grandes', false, bigTrees]]) {
     if (!list.length) continue;
     const { trunkGeo, leafGeo } = makeCanopyTreeGeos(isMed);
     spawn(`Ilha Velha · Troncos ${label}`, trunkGeo, makePhotoBarkMat(barkTex, isMed ? 0xd2d0c2 : 0xffffff, `ilha-bark-${isMed ? 'med' : 'big'}-v6`), list,
-      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true);
+      (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, !isMed, null, 1100);
     if (canopyTex) {
       const m = makeInteractiveFoliageMat(canopyTex, 0.028, 0.88, 0.0, `ilha-mat-canopy-${isMed ? 'med' : 'big'}-v6`, 0.42);
       interactiveMats.push(m);
       spawn(`Ilha Velha · Copas ${label}`, leafGeo, m, list,
-        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, true, makeDepth(canopyTex));
+        (p, o, col) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(p.s); col.setRGB(p.tint, p.tint, p.tint); }, !isMed, isMed ? null : makeDepth(canopyTex), 1100);
     } else leafGeo.dispose();
   }
 
@@ -1724,7 +1904,7 @@ export function buildForestTrails(forest, maps) {
     track(blazeTex);
     spawn('Ilha Velha · Marcas de Trilha', new PlaneGeometry(0.18, 0.18),
       new MeshBasicMaterial({ map: blazeTex, transparent: true, alphaTest: 0.15, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }),
-      blazes, (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(1.0); });
+      blazes, (p, o) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0); o.scale.setScalar(1.0); }, false, null, 55);
   }
 
   let dustMat = null;
@@ -1759,6 +1939,12 @@ export function buildForestTrails(forest, maps) {
     group.add(pts);
   }
 
+  const climbsAndDecks = buildTrailsAndClimbs(forest);
+  group.add(climbsAndDecks.group);
+  group.climbs = climbsAndDecks.climbs;
+  group.landmarks = climbsAndDecks.landmarks;
+  group.interaction = climbsAndDecks.interaction;
+
   group.tick = (time, daylight, eye) => {
     if (eye) {
       for (const im of cullChunks) {
@@ -1772,9 +1958,11 @@ export function buildForestTrails(forest, maps) {
       if (eye) interactiveMats[i].userData.player.value.copy(eye);
     }
     if (dustMat) { dustMat.uniforms.uTime.value = time; dustMat.uniforms.uDay.value = daylight; }
+    climbsAndDecks.tick(daylight, eye);
   };
 
   group.dispose = () => {
+    climbsAndDecks.dispose();
     for (const d of disposables) d.dispose?.();
     disposables.length = 0;
   };

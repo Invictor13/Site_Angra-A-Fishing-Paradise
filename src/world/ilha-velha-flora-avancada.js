@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise, randomAt } from './seabed-field.js';
 import { distToForestTrail } from './ilha-velha-trilhas.js';
+import { getSharedTexture } from './shared-textures.js';
 
 import ipeFlorUrl from '../../modelos/Ambientes/ilha-velha/mata/ipe-amarelo-flor.png';
 import quaresmeiraRoxaUrl from '../../modelos/Ambientes/ilha-velha/mata/quaresmeira-roxa.png';
@@ -33,14 +34,7 @@ export const EXTRA_TEXTURES = {
 };
 
 function loadTex(url, repeat = false) {
-  if (typeof document === 'undefined' || typeof TextureLoader === 'undefined') return null;
-  const t = new TextureLoader().load(url);
-  t.colorSpace = SRGBColorSpace;
-  t.magFilter = LinearFilter;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
-  return t;
+  return getSharedTexture(url, { srgb: true, repeat, anisotropy: 4 });
 }
 
 function prep(geo) {
@@ -106,7 +100,7 @@ function buildFloweringCrown(shells, radius, crownY, spreadY = 0.58) {
     for (let v = 0; v < pos.count; v++) {
       const lx = pos.getX(v) / (w * 0.5);
       const ly = pos.getY(v) / (h * 0.5);
-      pos.setZ(v, radius * 0.28 * (1 - min(1, lx * lx * 0.5 + ly * ly * 0.5)));
+      pos.setZ(v, radius * 0.36 * (1 - min(1, lx * lx * 0.5 + ly * ly * 0.5)));
     }
     p.rotateX(-0.35 - tier * 0.65);
     p.rotateY(ga);
@@ -132,7 +126,7 @@ function buildFloweringCrown(shells, radius, crownY, spreadY = 0.58) {
  * Adds photorealistic GPU wind + solar translucency (SSS) to a cutout foliage material.
  */
 function enhanceFoliageMaterial(mat, clock, key) {
-  mat.customProgramCacheKey = () => `flora-avancada-${key}`;
+  mat.customProgramCacheKey = () => 'flora-avancada-shared';
   mat.onBeforeCompile = shader => {
     shader.uniforms.uWind = clock;
     shader.vertexShader = 'uniform float uWind; varying vec3 vFaW; varying vec3 vFaN;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
@@ -303,7 +297,7 @@ export function buildAdvancedFlora(forest) {
     const trunkGeo = mergeGeometries(tParts);
     for (const g of tParts) g.dispose();
     const tMat = new MeshStandardMaterial({ map: barkTex, color: barkTint, roughness: 0.90 });
-    const cGeo = buildFloweringCrown(12, crownR, trunkH * 0.84, 0.62);
+    const cGeo = buildFloweringCrown(16, crownR, trunkH * 0.84, 0.66);
     const cMat = enhanceFoliageMaterial(new MeshLambertMaterial({
       map: tex, alphaTest: 0.48, side: DoubleSide,
     }), clock, key);
@@ -341,43 +335,52 @@ export function buildAdvancedFlora(forest) {
     c.setHex(i % 2 ? 0xffffff : 0xf2f4ee);
   });
 
-  // Medium curved photorealistic clumps (Costela-de-adão, Clúsia/Hibisco/Pata-de-vaca)
+  // Medium & small curved photorealistic clumps using fast MeshLambertMaterial (cuts 5 PBR shader loops!)
   const costelaGeo = buildCurvedClump(3, 1.85, 1.55, 0.28, 0.22);
-  const costelaMat = enhanceFoliageMaterial(new MeshStandardMaterial({ map: costelaTex, alphaTest: 0.48, side: DoubleSide, roughness: 0.42 }), clock, 'costela');
-  makeInst('Ilha Velha · Costelas-de-adão', costelaGeo, costelaMat, costelaSites, (c, i) => c.setHex(i % 2 ? 0xeaf5df : 0xd4e8c4));
+  const costelaMat = enhanceFoliageMaterial(new MeshLambertMaterial({ map: costelaTex, alphaTest: 0.48, side: DoubleSide }), clock, 'costela');
+  const costelaMesh = makeInst('Ilha Velha · Costelas-de-adão', costelaGeo, costelaMat, costelaSites, (c, i) => c.setHex(i % 2 ? 0xeaf5df : 0xd4e8c4));
 
   const clusiaGeo = buildCurvedClump(3, 2.05, 1.65, 0.30, 0.26);
-  const clusiaMat = enhanceFoliageMaterial(new MeshStandardMaterial({ map: arbustoTex, alphaTest: 0.46, side: DoubleSide, roughness: 0.62 }), clock, 'clusia');
-  makeInst('Ilha Velha · Clúsias e Hibiscos', clusiaGeo, clusiaMat, clusiaSites, (c, i) => c.setHex(i % 3 === 0 ? 0xcfe4a8 : i % 2 ? 0xbdd69c : 0xe4efd2));
+  const clusiaMat = enhanceFoliageMaterial(new MeshLambertMaterial({ map: arbustoTex, alphaTest: 0.46, side: DoubleSide }), clock, 'clusia');
+  const clusiaMesh = makeInst('Ilha Velha · Clúsias e Hibiscos', clusiaGeo, clusiaMat, clusiaSites, (c, i) => c.setHex(i % 3 === 0 ? 0xcfe4a8 : i % 2 ? 0xbdd69c : 0xe4efd2));
 
   // Small humid woodland & river-margin plants (Lírio-do-brejo, Begônia/Orquídea, Avenca)
   const lirioGeo = buildCurvedClump(2, 1.15, 1.25, 0.16, 0.14);
-  const lirioMat = enhanceFoliageMaterial(new MeshStandardMaterial({ map: lirioTex, alphaTest: 0.48, side: DoubleSide, roughness: 0.65 }), clock, 'lirio');
-  makeInst('Ilha Velha · Lírios-do-brejo', lirioGeo, lirioMat, lirioSites);
+  const lirioMat = enhanceFoliageMaterial(new MeshLambertMaterial({ map: lirioTex, alphaTest: 0.48, side: DoubleSide }), clock, 'lirio');
+  const lirioMesh = makeInst('Ilha Velha · Lírios-do-brejo', lirioGeo, lirioMat, lirioSites);
 
   const orqGeo = buildCurvedClump(2, 0.92, 0.78, 0.14, 0.18);
-  const orqMat = enhanceFoliageMaterial(new MeshStandardMaterial({ map: orqTex, alphaTest: 0.48, side: DoubleSide, roughness: 0.58 }), clock, 'orq');
-  makeInst('Ilha Velha · Orquídeas e Begônias', orqGeo, orqMat, orqSites);
+  const orqMat = enhanceFoliageMaterial(new MeshLambertMaterial({ map: orqTex, alphaTest: 0.48, side: DoubleSide }), clock, 'orq');
+  const orqMesh = makeInst('Ilha Velha · Orquídeas e Begônias', orqGeo, orqMat, orqSites);
 
   const avencaGeo = buildCurvedClump(3, 0.85, 0.68, 0.14, 0.34);
-  const avencaMat = enhanceFoliageMaterial(new MeshStandardMaterial({ map: samambaiaTex, alphaTest: 0.42, side: DoubleSide, roughness: 0.72 }), clock, 'avenca');
-  makeInst('Ilha Velha · Avencas e Samambaias', avencaGeo, avencaMat, avencaSites, (c, i) => c.setHex(i % 2 ? 0xc4e0a2 : 0xdcf0be));
+  const avencaMat = enhanceFoliageMaterial(new MeshLambertMaterial({ map: samambaiaTex, alphaTest: 0.42, side: DoubleSide }), clock, 'avenca');
+  const avencaMesh = makeInst('Ilha Velha · Avencas e Samambaias', avencaGeo, avencaMat, avencaSites, (c, i) => c.setHex(i % 2 ? 0xc4e0a2 : 0xdcf0be));
 
   const [cenX, cenZ] = toW(250, 180);
+  const [rivX, rivZ] = toW(205, 210);
   root.tick = (time, _daylight, eye) => {
     clock.value = time;
-    root.visible = hypot(eye.x - cenX, eye.z - cenZ) < 1250;
+    const dCen = hypot(eye.x - cenX, eye.z - cenZ);
+    root.visible = dCen < 1250;
+    if (!root.visible) return;
+    // Small/medium understory hides beyond ~150 m while flowering Ipês & Quaresmeiras stay visible!
+    const showMed = dCen < 280;
+    if (costelaMesh) costelaMesh.visible = showMed;
+    if (clusiaMesh) clusiaMesh.visible = showMed;
+    const showRiv = hypot(eye.x - rivX, eye.z - rivZ) < 150;
+    if (lirioMesh) lirioMesh.visible = showRiv;
+    if (orqMesh) orqMesh.visible = showRiv;
+    if (avencaMesh) avencaMesh.visible = showRiv;
   };
   root.dispose = () => {
+    // Shared textures are managed globally by shared-textures.js; only dispose geo/mat!
     root.traverse(obj => {
       if (obj.isMesh || obj.isInstancedMesh) {
         obj.geometry?.dispose();
         obj.material?.dispose();
       }
     });
-    for (const t of [ipeTex, quarTex, costelaTex, lirioTex, orqTex, barkEmbauba, barkJequitiba, arbustoTex, samambaiaTex]) {
-      t?.dispose();
-    }
   };
   return root;
 }

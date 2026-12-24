@@ -75,14 +75,15 @@ export class Chapel {
     this.floodlight=createRearWallFloodlight(scene,model);
   }
 
-  illuminate(day){
-    const night=1-MathUtils.smoothstep(day,.05,.78);
+  illuminate(day,eye){
+    const far=eye && (eye.x*eye.x+eye.z*eye.z)>480*480;
+    const night=far?0:1-MathUtils.smoothstep(day,.05,.78);
     for(const {lamp,bulb,inside,veranda} of this.lamps){
-      bulb.intensity=inside?4+night*14:night*(veranda?24:38);
+      bulb.intensity=far?0:inside?4+night*14:night*(veranda?24:38);
       lamp.material.emissiveIntensity=inside?.82+night*1.2:night*2.1;
     }
     if(this.floodlight){
-      this.floodlight.spot.intensity=night*64;
+      this.floodlight.spot.intensity=far?0:night*64;
       this.floodlight.lens.material.emissiveIntensity=.08+night*2.6;
     }
   }

@@ -175,32 +175,79 @@
         <footer><small id="save-state" role="status"></small><small>J · Voltar</small></footer>
       </dialog>
 
-      <dialog id="backpack-modal" class="game-modal backpack-modal" aria-labelledby="backpack-title">
-        <header class="log-title">
-          <div><small>ANGRA · BONFIM</small><h2 id="backpack-title">Mochila</h2></div>
-          <form method="dialog"><button id="backpack-close" class="modal-close" aria-label="Fechar">×</button></form>
-        </header>
-        <nav id="bag-nav" class="bag-nav" aria-label="Abas da mochila">
-          <button type="button" data-bag-tab="inventory" aria-pressed="true">Inventário</button>
-          <button type="button" data-bag-tab="gear" aria-pressed="false">Equipamento</button>
-          <button type="button" data-bag-tab="skills" aria-pressed="false">Skills</button>
-        </nav>
-        <section id="bag-inventory" class="backpack-section">
-          <div class="log-row"><h3 id="stock-title">Viveiro</h3><small id="stock-hint">Soltar preserva recordes e XP</small></div>
-          <div id="stock" class="rpg-slots"></div>
-        </section>
-        <section id="bag-gear" class="backpack-section" hidden>
-          <div id="bag-loadouts" class="loadouts-bar" aria-label="Loadouts salvos"></div>
-          <div class="paper-doll-layout">
-            <div id="doll-slots-left" class="doll-slots-col"></div>
-            <div id="doll-figure" class="doll-figure"></div>
-            <div id="doll-slots-right" class="doll-slots-col"></div>
-            <aside id="bag-attrs" class="bag-attrs-panel" aria-live="polite"></aside>
+      <dialog id="backpack-modal" class="game-modal backpack-modal rpg-hub" aria-labelledby="backpack-title">
+        <header class="rpg-hub-top">
+          <nav id="bag-nav" class="rpg-hub-tabs" aria-label="Menu RPG">
+            <button type="button" data-bag-tab="gear" aria-pressed="true">Inventário</button>
+            <button type="button" data-bag-tab="inventory" aria-pressed="false">Viveiro</button>
+            <button type="button" data-bag-tab="skills" aria-pressed="false">Habilidades</button>
+            <button type="button" data-bag-tab="encyclopedia" aria-pressed="false">Enciclopédia</button>
+            <button type="button" data-bag-tab="map" aria-pressed="false">Mapa</button>
+            <button type="button" data-bag-tab="quests" aria-pressed="false">Missões &amp; Social</button>
+          </nav>
+          <div class="rpg-hub-level">
+            <small>NÍVEL</small>
+            <strong id="rpg-hub-lvl">1</strong>
+            <div class="rpg-hub-xp-wrap">
+              <div class="rpg-hub-xp-bar"><i id="rpg-hub-xp-fill"></i></div>
+              <small id="rpg-hub-xp-text">XP: 0 / 30</small>
+            </div>
+            <form method="dialog"><button id="backpack-close" class="rpg-hub-close" aria-label="Fechar">×</button></form>
           </div>
-          <div id="gear-bottom-row" class="gear-bottom-row has-tackle">
-            <div id="slot-picker" class="slot-picker"></div>
-            <fieldset id="tackle" class="rpg-gear-group tackle-quick">
-              <legend>Seleção rápida · Mãos</legend>
+          <h2 id="backpack-title" class="sr-only">Mochila</h2>
+          <small class="sr-only">ANGRA</small>
+        </header>
+
+        <section id="bag-gear" class="rpg-hub-arena">
+          <!-- 1. Left Circular Stats + Quick Hotbar 2x2 -->
+          <aside class="rpg-left-col">
+            <div id="bag-attrs" class="rpg-stat-rings" aria-live="polite"></div>
+            <div class="rpg-quick-box">
+              <div class="rpg-quick-grid">
+                <span class="rpg-quick-slot"><kbd>1</kbd><i>🎣</i><small>Vara</small></span>
+                <span class="rpg-quick-slot"><kbd>2</kbd><i>🧭</i><small>Bússola</small></span>
+                <span class="rpg-quick-slot"><kbd>3</kbd><i>📷</i><small>Câmera</small></span>
+                <span class="rpg-quick-slot"><kbd>4</kbd><i>🕒</i><small>Relógio</small></span>
+              </div>
+              <small class="rpg-quick-caption">ATALHOS DA HOTBAR</small>
+            </div>
+          </aside>
+
+          <!-- 2. Center Full-Body REAL 3D Victor Preview -->
+          <div class="rpg-hero-stage">
+            <div id="doll-figure" class="doll-figure rpg-hero-figure">
+              <canvas id="hero-3d-canvas" class="hero-3d-canvas" aria-label="Victor em 3D. Arraste para girar."></canvas>
+            </div>
+            <span id="rpg-hero-outfit-label" class="rpg-hero-outfit-label">Equipamento de Angra</span>
+            <small class="rpg-hero-hint">Arraste para girar 360°</small>
+          </div>
+
+          <!-- 3. Center-Right 2x4 Equipped Slots + Loadouts/Unequip -->
+          <div class="rpg-equip-col">
+            <div id="rpg-equip-grid" class="rpg-equip-grid"></div>
+            <div id="doll-slots-left" hidden></div>
+            <div id="doll-slots-right" hidden></div>
+            <div id="bag-loadouts" class="loadouts-bar rpg-hub-loadouts" aria-label="Loadouts salvos"></div>
+            <button type="button" id="rpg-unequip-btn" class="rpg-drop-btn">
+              <span aria-hidden="true">↺</span>
+              <span>DESEQUIPAR SLOT</span>
+            </button>
+          </div>
+
+          <!-- 4. Far Right Category Tabs + 5x5 RPG Item Grid + Tooltip -->
+          <div class="rpg-inv-col">
+            <div class="rpg-inv-bar">
+              <div id="rpg-cat-tabs" class="rpg-cat-tabs" role="tablist">
+                <button type="button" data-cat="all" aria-pressed="true" title="Todos">✦</button>
+                <button type="button" data-cat="dive" aria-pressed="false" title="Mergulho">🤿</button>
+                <button type="button" data-cat="clothes" aria-pressed="false" title="Roupas">👕</button>
+                <button type="button" data-cat="fish" aria-pressed="false" title="Pesca">🎣</button>
+              </div>
+              <span id="rpg-cat-label" class="rpg-cat-label">ROUPAS &amp; EQUIPAMENTOS</span>
+            </div>
+            <div id="rpg-item-grid" class="rpg-item-grid"></div>
+            <div id="slot-picker" class="rpg-tooltip-card" aria-live="polite"></div>
+            <fieldset id="tackle" class="rpg-tackle-strip">
               <div class="rpg-gear-grid">
                 <label class="gear-slot"><span>Isca</span><select id="bait"></select></label>
                 <label class="gear-slot"><span>Linha</span><select id="line"></select></label>
@@ -208,10 +255,42 @@
               </div>
               <small id="tackle-hint"></small>
             </fieldset>
+            <div class="rpg-inv-meta">
+              <span id="rpg-meta-catches">🐟 0</span>
+              <span id="rpg-meta-kept">⚖ 0 guardados</span>
+              <select id="rpg-sort-select" aria-label="Ordenar">
+                <option value="slot">Por slot</option>
+                <option value="rarity">Raridade</option>
+              </select>
+            </div>
           </div>
         </section>
-        <section id="bag-skills" class="backpack-section" hidden></section>
-        <footer><small id="backpack-save" role="status"></small><small>B · Voltar</small></footer>
+
+        <section id="bag-inventory" class="backpack-section rpg-hub-sub" hidden>
+          <div class="log-row"><h3 id="stock-title">Viveiro</h3><small id="stock-hint">Soltar preserva recordes e XP</small></div>
+          <div id="stock" class="rpg-slots"></div>
+        </section>
+
+        <section id="bag-skills" class="backpack-section rpg-hub-sub" hidden></section>
+        <section id="bag-encyclopedia" class="backpack-section rpg-hub-sub rpg-hub-dex" hidden></section>
+        <section id="bag-map" class="backpack-section rpg-hub-sub rpg-hub-map" hidden></section>
+        <section id="bag-quests" class="backpack-section rpg-hub-sub rpg-hub-quests" hidden></section>
+
+        <footer class="rpg-hotbar-footer">
+          <div class="rpg-hotbar-strip" aria-label="Itens da hotbar">
+            <span class="hb-pill"><kbd>1</kbd> Vara de pesca</span>
+            <span class="hb-pill"><kbd>2</kbd> Bússola</span>
+            <span class="hb-pill"><kbd>3</kbd> Câmera</span>
+            <span class="hb-pill"><kbd>4</kbd> Relógio e clima</span>
+            <span class="hb-pill"><kbd>5</kbd> GPS de mão</span>
+            <span class="hb-pill"><kbd>F</kbd> 1ª / 3ª Pessoa</span>
+          </div>
+          <div class="rpg-footer-hints">
+            <small id="backpack-save" role="status"></small>
+            <span><kbd>Clique</kbd> Equipar</span>
+            <span><kbd>Esc</kbd> Fechar</span>
+          </div>
+        </footer>
       </dialog>
 
       <dialog id="clock-modal" class="game-modal clock-modal" aria-labelledby="clock-title">

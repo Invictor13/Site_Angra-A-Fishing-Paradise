@@ -18,6 +18,7 @@ import {buildAdvancedFlora,EXTRA_TEXTURES} from './ilha-velha-flora-avancada.js'
 import {buildVillage,street} from './ilha-velha-vila.js';
 import {buildIslandRocks} from './ilha-velha-rochas.js';
 import {buildForestTrails} from './ilha-velha-trilhas.js';
+import {getSharedTexture} from './shared-textures.js';
 
 // Plan coordinates U,V start at (-140,-160). Signed centimetres every two metres.
 const grid=new DataView(samples.buffer,samples.byteOffset,samples.byteLength);
@@ -585,14 +586,7 @@ export class IlhaVelha {
     this.maps=maps;
     this.forest.maps=maps;
     if(!this.soilMaps && typeof document!=='undefined'){
-      const tl=new TextureLoader();
-      const loadSoil=url=>{
-        const t=tl.load(url);
-        t.colorSpace=SRGBColorSpace;
-        t.wrapS=t.wrapT=RepeatWrapping;
-        t.anisotropy=8;
-        return t;
-      };
+      const loadSoil=url=>getSharedTexture(url,{srgb:true,repeat:true,anisotropy:6});
       this.soilMaps={
         litter:loadSoil(soloSerapilheiraUrl),
         clay:loadSoil(soloBarroUrl),
@@ -717,13 +711,13 @@ export class IlhaVelha {
           forestWet=plants*(1.-inVillage)*smoothstep(0.42,0.84,mossW*0.55+clayW*0.45)*0.30;
         }
         vec3 surface=dry*beach+granite*cliff+scrub*plants;
-        // === PHOTOREALISTIC MANGROVE MUDFLAT covering almost the ENTIRE beach bay (only a tiny sand strip left!) ===
+        // === PHOTOREALISTIC MANGROVE MUDFLAT covering the ENTIRE beach bay & side cove ===
         float mFade=1.-smoothstep(240.,420.,length(vViewPosition));
         float mNoise=ivSedNoise(q.xz*0.14+vec2(2.3,1.1))*0.62+ivSedNoise(q.xz*0.42-vec2(0.8,3.4))*0.38;
-        float inMangrove=smoothstep(48.,60.,sU)*(1.-smoothstep(140.,158.,sU))
-          *smoothstep(162.,172.,sV)*(1.-smoothstep(222.,236.,sV))
-          *(1.-smoothstep(2.8,5.8,heightAbove));
-        float mudMask=clamp(inMangrove*smoothstep(0.02,0.34,mNoise+0.48),0.,1.);
+        float inMangrove=smoothstep(46.,58.,sU)*(1.-smoothstep(158.,174.,sU))
+          *smoothstep(138.,150.,sV)*(1.-smoothstep(222.,236.,sV))
+          *(1.-smoothstep(3.6,6.8,heightAbove));
+        float mudMask=clamp(inMangrove*smoothstep(-0.08,0.28,mNoise+0.55),0.,1.);
         vec2 mudUV=q.xz*0.34;
         vec3 mudPhoto=hasForestSoil>0.5?texture2D(mangroveMudTex,mudUV).rgb:vec3(0.14,0.11,0.08);
         float mudLum=dot(mudPhoto,vec3(0.3,0.55,0.15));
@@ -795,10 +789,10 @@ export class IlhaVelha {
   update(camera,immersion,time=0,daylight=1,hour=9,preload=false){
     const eye=camera.position;
     const distance=Math.hypot(eye.x-1504,eye.z-64);
-    const close=distance<(this.loaded?1140:1070);
+    const close=distance<(this.loaded?1480:1070);
     const underwater=immersion>.55;
     const villageRange=Math.hypot(eye.x-1294,eye.z-75);
-    if(this.village && villageRange>620){
+    if(this.village && villageRange>950){
       this.village.dispose();
       const index=this.collision.islands.indexOf(this.village.collider);
       if(index>=0)this.collision.islands.splice(index,1);
@@ -853,8 +847,8 @@ export class IlhaVelha {
     let processed=0;
     let anySeeded=false;
     for(const {tile,d,step} of queue){
-      // Spread preload tiles across frames (4/frame) so CSS wind animations stay silky 60 FPS!
-      if(d>=84 && processed>=(preload?4:1))break;
+      // Spread preload tiles gently across frames (2/frame max) so flying stays stutter-free!
+      if(d>=84 && processed>=(preload?2:1))break;
       processed++;
       if(tile.mesh){
         tile.mesh.removeFromParent();
@@ -897,7 +891,7 @@ export class IlhaVelha {
                 diffuseColor*=sampledDiffuseColor;`
               );
             };
-            m.customProgramCacheKey=()=>`ilha-turf-shell-${layer.dy}`;
+            m.customProgramCacheKey=()=>'ilha-turf-shell-shared';
             return m;
           });
         }
@@ -919,6 +913,8 @@ export class IlhaVelha {
         this.collision.islands.push(tile.collider);
       }
     }
+    const wasAllLoaded=this.allLoaded;
+    const wasReady=this.ready;
     this.ready=close && pending===0;
     // Stagger heavy world module construction (max 1 per frame!) to eliminate sudden frame freezes
     let builtThisFrame=false;
@@ -938,13 +934,23 @@ export class IlhaVelha {
       this.river=buildRiver(this.forest,this.maps,this.soilMaps);
       this.scene.add(this.river);
       if(this.river.collider)this.collision.islands.push(this.river.collider);
-      this.rendererRef?.compileAsync?.(this.scene,camera)?.catch?.(()=>{});
       builtThisFrame=true;
     }
     if(this.river){
       this.river.visible=this.ready && !underwater;
       if(this.river.collider)this.river.collider.enabled=this.river.visible;
-      if(this.river.visible)this.river.tick(time,daylight,eye);
+      const rainVal=this.oceanUniforms?.rain?.value??0;
+      const gustVal=this.oceanUniforms?.gust?.value??0;
+      if(this.river.visible)this.river.tick(time,daylight,eye,rainVal,gustVal,this.oceanUniforms);
+      const surgeVal=this.river.userData.surge??0;
+      this.waterAt?.setClimate?.(rainVal,gustVal,surgeVal);
+      if(this.oceanUniforms?.uMgSurge)this.oceanUniforms.uMgSurge.value=surgeVal;
+      if(this.oceanUniforms?.uMgFlowDir && this.river.userData.mouthFlowDir)this.oceanUniforms.uMgFlowDir.value.copy(this.river.userData.mouthFlowDir);
+      if(this.oceanUniforms?.uRiverCutA && this.river.userData.riverCutA){
+        this.oceanUniforms.uRiverCutA.value.copy(this.river.userData.riverCutA);
+        this.oceanUniforms.uRiverCutR.value=this.river.userData.riverCutR??0;
+      }
+      if(this.oceanUniforms?.uMgRoots && this.river.userData.bindMgRoots)this.river.userData.bindMgRoots(this.oceanUniforms.uMgRoots);
       if(!this.atmosphere){this.atmosphere=islandAtmosphere(this.forest);this.scene.add(this.atmosphere);}
     }
     if(this.atmosphere){
@@ -971,7 +977,6 @@ export class IlhaVelha {
     if(allowBuild() && this.ready && !this.mangrove){
       this.mangrove=buildMangrove(this.forest,this.maps,this.oceanUniforms?.tide??null);
       this.scene.add(this.mangrove);
-      this.rendererRef?.compileAsync?.(this.scene,camera)?.catch?.(()=>{});
       builtThisFrame=true;
     }
     if(this.mangrove){
@@ -987,8 +992,14 @@ export class IlhaVelha {
       if(this.ready && !underwater)this.extraFlora.tick(time,daylight,eye);
       else this.extraFlora.visible=false;
     }
-    this.forest.update(this.tiles,eye,this.ready && !underwater,anySeeded || preload,time,daylight,hour,camera);
+    // ONLY force forest LOD rebuild when ready just flipped true or a new tile was seeded (NOT every preload frame!)
+    const forceForest = (!wasReady && this.ready) || anySeeded;
+    this.forest.update(this.tiles,eye,this.ready && !underwater,forceForest,time,daylight,hour,camera);
     this.allLoaded=Boolean(this.ready && this.village && this.river && this.rocks && this.trails && this.mangrove && this.extraFlora);
+    // Warm up ALL newly added island shaders ONCE asynchronously after the island finishes streaming!
+    if(!wasAllLoaded && this.allLoaded){
+      this.rendererRef?.compileAsync?.(this.scene,camera)?.catch?.(()=>{});
+    }
     this.horizon.visible=!underwater && !this.ready && distance<2850;
     for(const tile of this.tiles)if(tile.mesh)tile.mesh.visible=this.ready && !underwater;
   }

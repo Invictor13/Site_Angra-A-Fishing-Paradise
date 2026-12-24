@@ -146,7 +146,11 @@ export class Ocean {
       boatTrailMeta: { value: this.wake.boatTrailMeta },
       boatWakeBounds: { value: this.wake.boatBounds },
       boatTravel: { value: 0 },
-      uMgRoots: { value: Array.from({ length: 36 }, () => new Vector4(0, -9999, 0, 0)) },
+      uMgRoots: { value: Array.from({ length: 20 }, () => new Vector4(0, -9999, 0, 0)) },
+      uMgSurge: { value: 0 },
+      uMgFlowDir: { value: new Vector2(-0.42, -0.91) },
+      uRiverCutA: { value: new Vector4(0, -9999, 0, -9999) },
+      uRiverCutR: { value: 0 },
     };
 
     this.spray=createSpray(scene,this.uniforms,seaLevel);
@@ -195,7 +199,7 @@ export class Ocean {
     const phase = ((hour - 2.5) / 12) * Math.PI * 2;
     // Calibrated to Bonfim's natural beach elevation (+0.00 to +0.259 m) so high tide & storm surge
     // shift the waterline realistically along the sand without flooding the upper beach or chapel stairs.
-    const targetTide = Math.sin(phase) * 0.065 + rain * 0.015 + gust * 0.010;
+    const targetTide = Math.sin(phase) * 0.065 + rain * 0.025;
     const targetFlow = Math.cos(phase);
     this.tide = dt > 0 ? MathUtils.damp(this.tide, targetTide, 2.5, dt) : targetTide;
     this.tideRate = dt > 0 ? MathUtils.damp(this.tideRate, targetFlow, 2.5, dt) : targetFlow;

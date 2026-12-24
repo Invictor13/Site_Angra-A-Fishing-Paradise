@@ -1,25 +1,453 @@
-#conto {position:fixed;inset:0;z-index:45;pointer-events:none;color:#fff6d9;font:15px system-ui}
-#conto[hidden],#conto [hidden]{display:none!important}
-#rumo,#alvo,#fala,#folhas{background:#102c30f5;border:1px solid #dec69885;box-shadow:0 8px 30px #06181f42}
-#rumo{position:absolute;left:50%;transform:translateX(-50%);top:5%;padding:9px 17px;border-radius:22px;color:inherit;pointer-events:auto;max-width:65%;font:600 14px system-ui}
-#alvo{position:absolute;transform:translate(-50%,-50%);border-radius:16px;font-size:12px;padding:6px 11px;color:#ffe49d;white-space:nowrap}
-#fala,#folhas{color:inherit;pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(630px,93vw);border-radius:18px;padding:22px 28px}
-#fala{bottom:3%;padding:15px 24px;cursor:pointer;text-align:left}
-#conto strong,#conto small{color:#f2cc85;letter-spacing:.06em}
-#conto small{display:block;text-align:right;font:600 12px system-ui}
-#fala p{font:21px/1.45 Georgia,serif;margin:9px 0;min-height:1.5em}
-#folhas{top:50%;transform:translate(-50%,-50%);background:#fff1d1;color:#2b3a32;max-height:85dvh;overflow:auto}
-#folhas h2{font:30px Georgia;margin:0 0 14px}
-#folhas button{color:#fff4db;background:#174347;border:0;border-radius:15px;padding:8px 14px;cursor:pointer;margin:3px}
-#folhas li{border-top:1px solid #75583430;list-style:none;padding:6px 0}
-#folhas ul{margin:0 0 15px;padding:0}
-#folhas .agora{font-weight:bold;color:#993e1e}
-#conto.ocupado{pointer-events:auto;background:linear-gradient(transparent 42%,#08272a80)}
-#conto.despertar{animation:amanhece 2s both}
-@keyframes amanhece{from{background:#050d11}to{background:#050d1100}}
-body.sem-itens :is(#hotbar,#hud-journal-btn){visibility:hidden}
-body:has(#conto.ocupado) #hud{visibility:hidden}
-@media(max-width:680px){#rumo{font-size:12px;top:10%}#fala p{font-size:17px}#folhas{font-size:13px}}
-body.modal-open #conto{display:none}
-body.sem-itens :is(#hud-map-btn,#hud-bag-btn){visibility:hidden}
-#dica{position:absolute;left:50%;transform:translateX(-50%);bottom:16%;max-width:88vw;background:#102c30e8;border:1px solid #dec69885;border-radius:16px;padding:10px 16px;font:italic 15px Georgia,serif;color:#ffe9bd;text-align:center}
+#conto {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  color: #fff8ea;
+  font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+#conto[hidden], #conto [hidden] { display: none !important; }
+
+/* Objective tracker pill — clean floating Zelda-style ribbon */
+#rumo {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 4%;
+  padding: 8px 18px;
+  border-radius: 999px;
+  color: #fff6de;
+  background: rgba(12, 34, 42, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(235, 200, 128, 0.65);
+  box-shadow: 0 8px 24px rgba(3, 14, 20, 0.42), inset 0 1px 0 rgba(255, 240, 200, 0.22);
+  pointer-events: auto;
+  max-width: min(70vw, 560px);
+  font: 600 13px system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(.22, 1, .36, 1), border-color 0.16s ease;
+}
+#rumo:hover {
+  transform: translateX(-50%) translateY(-2px);
+  border-color: #f7d98e;
+}
+
+#alvo {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  color: #ffeaa8;
+  background: rgba(10, 30, 38, 0.9);
+  border: 1.5px solid rgba(235, 200, 128, 0.62);
+  box-shadow: 0 6px 18px rgba(3, 14, 20, 0.44);
+  white-space: nowrap;
+}
+
+/* RPG Dialogue Box — crisp Nintendo rounded card */
+#fala {
+  color: #fff9ec;
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(650px, 93vw);
+  bottom: 3.5%;
+  border-radius: 22px;
+  padding: 16px 26px 14px;
+  cursor: pointer;
+  text-align: left;
+  background: linear-gradient(180deg, rgba(16, 46, 56, 0.94), rgba(10, 28, 36, 0.96));
+  backdrop-filter: blur(10px);
+  border: 2px solid rgba(235, 200, 128, 0.72);
+  box-shadow: 0 18px 46px rgba(2, 10, 16, 0.62), inset 0 1px 0 rgba(255, 240, 200, 0.25);
+}
+#conto strong {
+  color: #f5d388;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 11.5px;
+}
+#conto small {
+  display: block;
+  text-align: right;
+  font: 600 11px system-ui, sans-serif;
+  color: rgba(245, 211, 136, 0.85);
+}
+#fala p {
+  font: 19.5px/1.46 Georgia, serif;
+  margin: 8px 0 8px;
+  min-height: 1.45em;
+  color: #fffaf0;
+}
+
+/* === NINTENDO-GRADE OPEN-BOOK QUEST JOURNAL (#folhas) — ZERO SCROLL! === */
+#folhas {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: min(920px, 95vw);
+  border-radius: 24px;
+  padding: 0;
+  overflow: hidden;
+  color: #2b241b;
+  background: linear-gradient(180deg, #faf1dc 0%, #f1e3c4 100%);
+  border: 3px solid #c99d56;
+  box-shadow:
+    0 28px 80px rgba(3, 12, 18, 0.72),
+    0 0 0 6px rgba(13, 39, 48, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  animation: journalPop 0.22s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes journalPop {
+  from { opacity: 0; transform: translate(-50%, -48%) scale(0.95); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.rpg-journal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 22px 11px;
+  background: linear-gradient(135deg, #103540 0%, #0b242c 100%);
+  border-bottom: 2.5px solid #c99d56;
+  color: #fff7e4;
+}
+.rpg-journal-head small {
+  text-align: left !important;
+  color: #e8c37a !important;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.rpg-journal-head h2 {
+  font: 700 22px/1.12 Georgia, serif;
+  margin: 1px 0 0;
+  color: #fff8ea;
+}
+.rpg-j-progress {
+  min-width: 170px;
+  text-align: right;
+}
+.rpg-j-progress span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5d388;
+}
+.rpg-j-bar {
+  margin-top: 4px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  border: 1px solid rgba(235, 200, 128, 0.35);
+}
+.rpg-j-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #52d1ba, #f5d388);
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+
+/* Open two-page spread — ZERO scrolling on desktop! */
+.rpg-journal-spread {
+  display: grid;
+  grid-template-columns: 0.92fr 1.28fr;
+  min-height: 0;
+}
+.rpg-page-left {
+  padding: 16px 20px 14px;
+  border-right: 1.5px solid rgba(154, 118, 62, 0.28);
+  background: linear-gradient(90deg, rgba(255, 250, 236, 0.45) 0%, rgba(214, 190, 142, 0.16) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.rpg-page-right {
+  padding: 16px 20px 14px;
+  background: linear-gradient(270deg, rgba(255, 250, 236, 0.45) 0%, rgba(214, 190, 142, 0.10) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.rpg-q-section-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #7d5b2d;
+  margin: 0;
+}
+
+/* Hero Active Quest card on left page */
+.rpg-hero-quest {
+  padding: 14px 15px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #133c48 0%, #0d2a33 100%);
+  color: #fff8ea;
+  border: 1.5px solid #c99d56;
+  box-shadow: 0 8px 20px rgba(16, 40, 48, 0.2);
+}
+.rpg-hero-quest-kicker {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #0e2c33;
+  background: #f5d388;
+  padding: 2px 9px;
+  border-radius: 999px;
+  margin-bottom: 7px;
+}
+.rpg-hero-quest p {
+  font: 700 16px/1.32 Georgia, serif;
+  margin: 0;
+  color: #fff8ea;
+}
+
+/* Compact chapter stepper pills (all stages fit at a glance, zero scroll!) */
+.rpg-q-main-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+.rpg-q-step {
+  list-style: none;
+  padding: 5px 8px;
+  border-radius: 9px;
+  font-size: 10.8px;
+  line-height: 1.22;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(125, 91, 45, 0.08);
+  border: 1px solid rgba(125, 91, 45, 0.18);
+  color: #6b5a44;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rpg-q-step.is-done {
+  background: rgba(34, 130, 86, 0.12);
+  border-color: rgba(34, 130, 86, 0.34);
+  color: #1f5e3e;
+  font-weight: 600;
+}
+.rpg-q-step.agora {
+  background: rgba(201, 157, 86, 0.24);
+  border-color: #b48436;
+  color: #3d2809;
+  font-weight: 700;
+}
+
+/* Right page 2x2 Villager Cards */
+.rpg-q-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.rpg-q-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: rgba(255, 252, 244, 0.88);
+  border: 1.5px solid rgba(154, 118, 62, 0.28);
+  box-shadow: 0 4px 12px rgba(68, 48, 22, 0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.rpg-q-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(68, 48, 22, 0.14);
+}
+.rpg-q-card.is-tracked {
+  border-color: #156275;
+  box-shadow: 0 0 0 2px rgba(21, 98, 117, 0.22), 0 8px 18px rgba(16, 48, 58, 0.14);
+}
+.rpg-q-card.is-done {
+  background: rgba(226, 246, 234, 0.9);
+  border-color: rgba(45, 138, 86, 0.45);
+}
+.rpg-q-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.rpg-q-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 16px Georgia, serif;
+  color: #fff9ec;
+  border: 2px solid #c99d56;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.rpg-q-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.rpg-q-title-wrap strong {
+  display: block;
+  color: #1a2d32 !important;
+  font-size: 13px !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  line-height: 1.15;
+}
+.rpg-q-title {
+  font: italic 11.5px Georgia, serif;
+  color: #8c6228;
+}
+.rpg-q-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(21, 98, 117, 0.12);
+  color: #114b59;
+  white-space: nowrap;
+}
+.rpg-q-pill.is-done { background: rgba(45, 138, 86, 0.18); color: #1b5e38; }
+.rpg-q-pill.is-ready { background: rgba(226, 138, 28, 0.22); color: #8c4806; }
+.rpg-q-desc {
+  font-size: 11px;
+  color: #4f4435;
+  line-height: 1.3;
+}
+.rpg-q-foot-row {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.rpg-q-reward {
+  font-size: 10px;
+  font-weight: 700;
+  color: #155c6e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-q-card button {
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 999px;
+  border: 0;
+  background: #133c48;
+  color: #fff6de;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.rpg-q-card button:hover {
+  background: #1c5768;
+  transform: scale(1.04);
+}
+.rpg-q-card.is-tracked button {
+  background: #c99d56;
+  color: #15262c;
+}
+
+.rpg-q-locked-note {
+  margin: auto;
+  text-align: center;
+  padding: 26px 20px;
+  border-radius: 16px;
+  background: rgba(125, 91, 45, 0.08);
+  border: 1.5px dashed rgba(125, 91, 45, 0.3);
+  color: #6b5638;
+  font: italic 13.5px/1.5 Georgia, serif;
+}
+
+/* Crisp Nintendo bottom action ribbon */
+.rpg-journal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 22px 12px;
+  border-top: 1.5px solid rgba(154, 118, 62, 0.25);
+  background: rgba(16, 42, 50, 0.06);
+}
+.rpg-journal-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rpg-journal-foot button {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(16, 53, 64, 0.28);
+  background: #fff9ec;
+  color: #103540;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.rpg-journal-foot button:hover {
+  background: #f5ecd6;
+  transform: translateY(-1px);
+}
+.rpg-journal-foot #continuar {
+  background: linear-gradient(135deg, #133c48, #0b242c);
+  color: #f7dc96;
+  border-color: #c99d56;
+}
+.rpg-journal-foot small {
+  color: #6f5a3c !important;
+}
+
+#conto.ocupado { pointer-events: auto; background: linear-gradient(transparent 34%, rgba(5, 20, 26, 0.56)); backdrop-filter: blur(2px); }
+#conto.despertar { animation: amanhece 2s both; }
+@keyframes amanhece { from { background: #050d11; } to { background: #050d1100; } }
+
+body.sem-itens :is(#hotbar, #hud-journal-btn, #hud-map-btn, #hud-bag-btn) { visibility: hidden; }
+body:has(#conto.ocupado) #hud { visibility: hidden; }
+body.modal-open #conto { display: none; }
+
+#dica {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 16%;
+  max-width: 88vw;
+  background: rgba(12, 34, 42, 0.94);
+  border: 1.5px solid rgba(235, 200, 128, 0.65);
+  border-radius: 999px;
+  padding: 9px 20px;
+  font: italic 14px Georgia, serif;
+  color: #ffe9bd;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(3, 12, 17, 0.5);
+}
+
+@media (max-width: 760px) {
+  #rumo { font-size: 11.5px; top: 9%; }
+  #fala p { font-size: 16px; }
+  .rpg-journal-spread { grid-template-columns: 1fr; }
+  .rpg-page-left { border-right: 0; border-bottom: 1.5px solid rgba(154, 118, 62, 0.25); }
+  .rpg-q-main-list { display: none; }
+}
