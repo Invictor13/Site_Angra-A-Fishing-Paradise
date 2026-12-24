@@ -142,6 +142,54 @@ function splitSceneIntoParts(scene, meta) {
       material.customProgramCacheKey = () => 'tufo-grama-vento-v2';
     }
     const shared = Boolean(meta?.materialCompartilhado);
+    // Apply spherical canopy normals + baked interior AO to shared-material tree/shrub GLBs
+    // so LOD 0 GLB crowns share the exact same lush 3D rounded shading as curved LOD 1/2 crowns!
+    if (shared && (meta?.id === 'arvore-copa' || meta?.id === 'manaca' || meta?.id === 'amendoeira' || meta?.id === 'heliconia')) {
+      const pos = geometria.attributes.position;
+      const uvAttr = geometria.attributes.uv;
+      const normAttr = geometria.attributes.normal;
+      const colAttr = geometria.attributes.color;
+      if (pos && uvAttr && normAttr) {
+        let minY = Infinity, maxY = -Infinity, sumX = 0, sumY = 0, sumZ = 0, leafN = 0;
+        for (let i = 0; i < pos.count; i++) {
+          if (uvAttr.getX(i) < 0) continue;
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          sumX += x; sumY += y; sumZ += z; leafN++;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        if (leafN > 0 && maxY > minY + 0.05) {
+          const cx = sumX / leafN, cy = sumY / leafN, cz = sumZ / leafN;
+          let maxR = 0.25;
+          for (let i = 0; i < pos.count; i++) {
+            if (uvAttr.getX(i) < 0) continue;
+            const r = Math.hypot(pos.getX(i) - cx, pos.getY(i) - cy, pos.getZ(i) - cz);
+            if (r > maxR) maxR = r;
+          }
+          const isShrub = meta.id === 'heliconia';
+          const upBias = isShrub ? 0.52 : 0.40;
+          const aoStr = isShrub ? 0.36 : 0.44;
+          for (let i = 0; i < pos.count; i++) {
+            if (uvAttr.getX(i) < 0) continue;
+            const dx = (pos.getX(i) - cx) / maxR;
+            const dy = (pos.getY(i) - cy) / maxR;
+            const dz = (pos.getZ(i) - cz) / maxR;
+            const rad = Math.hypot(dx, dy, dz);
+            const sx = dx, sy = dy + upBias, sz = dz;
+            const len = Math.hypot(sx, sy, sz) || 1;
+            normAttr.setXYZ(i, sx / len, sy / len, sz / len);
+            if (colAttr) {
+              const hF = Math.max(0, Math.min(1, (pos.getY(i) - minY) / (maxY - minY)));
+              const rF = Math.max(0, Math.min(1, (rad - 0.16) / 0.84));
+              const shade = Math.max(0.46, Math.min(1.10, (1 - aoStr) + aoStr * (0.42 * rF + 0.58 * hF) + 0.06 * Math.max(0, sy / len)));
+              colAttr.setXYZ(i, colAttr.getX(i) * shade, colAttr.getY(i) * shade, colAttr.getZ(i) * shade);
+            }
+          }
+          normAttr.needsUpdate = true;
+          if (colAttr) colAttr.needsUpdate = true;
+        }
+      }
+    }
     parts.push({
       geometria,
       material: shared ? null : material,

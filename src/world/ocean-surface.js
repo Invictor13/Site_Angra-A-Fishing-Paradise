@@ -236,6 +236,7 @@ export const oceanFragment = `
   uniform vec3 practiceLure;
   uniform vec2 schoolCenter;
   uniform vec4 wadePose;
+  uniform vec4 uMgRoots[36];
   uniform float motor, tide, tideFlow;
   varying vec3 world;
   ${atmosphereGLSL}
@@ -562,6 +563,56 @@ export const oceanFragment = `
 
       vec3 pigment = mix(waterBodyCol, reefTurquoise, shallowTurquoise * 0.92 * (1.0 - rain * 0.36));
 
+      // Single-surface dark tannin/brackish mangrove estuary water (zero overlapping planes or z-fighting!)
+      // Oriented cleanly along the Ilha Velha mangrove bay (u=34..136, v=152..230 -> world x~1340..1410, z~-320..-220)
+      vec2 mgDelta = p - vec2(1372.0, -270.0);
+      vec2 mgLocal = vec2(mgDelta.x * 0.78 - mgDelta.y * 0.62, mgDelta.x * 0.62 + mgDelta.y * 0.78);
+      float mgEll = length(vec2(mgLocal.x / 52.0, mgLocal.y / 38.0));
+      // Add organic shoreline edge break so the estuary blends naturally into Angra's emerald sea
+      float mgBreak = (atlasA.a - 0.5) * 0.24 + (currentField - 0.5) * 0.16;
+      float mangroveWater = (1.0 - smoothstep(0.45, 1.18, mgEll + mgBreak));
+      // Only tint shallow-to-mid bay water near the mangrove mouth (never deep offshore Atlantic!)
+      mangroveWater *= (1.0 - smoothstep(4.5, 12.0, waterDepth));
+      float mgRootFoam = 0.0;
+      if (mangroveWater > 0.001) {
+        // Mirror-calm sheltered estuary surface: damp waves so lush green-gold canopy reflections pop (ref 06!)
+        slope *= mix(1.0, 0.24, mangroveWater);
+        normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+        vec3 tanninDeep = vec3(0.014, 0.042, 0.018);
+        vec3 tanninShallow = vec3(0.044, 0.068, 0.026);
+        vec3 mgCol = mix(tanninDeep, tanninShallow, clamp(shallowTurquoise * 0.85, 0.0, 1.0));
+        // Subtle canopy dappled shade painted straight on shallow estuary water (zero shadow-map cost!)
+        float mgDapple = smoothstep(0.32, 0.78, atlasA.a * 0.62 + currentField * 0.38);
+        mgCol *= mix(0.62, 1.12, mgDapple);
+        pigment = mix(pigment, mgCol, mangroveWater * 0.94);
+        fresnel = mix(fresnel, max(fresnel, 0.42), mangroveWater * 0.78);
+        clearWindow *= (1.0 - mangroveWater * 0.90);
+        // Reactive tide/river-outflow ripples & delicate foam crescents hitting submerged mangrove prop roots!
+        if (range < 95.0) {
+          vec2 mgFlow = vec2(-0.42, -0.91);
+          vec2 mgPerp = vec2(-mgFlow.y, mgFlow.x);
+          for (int i = 0; i < 36; i++) {
+            if (uMgRoots[i].w < 0.5) continue;
+            vec2 toR = p - uMgRoots[i].xy;
+            float r = uMgRoots[i].z;
+            float maxD = r * 2.4;
+            if (abs(toR.x) > maxD || abs(toR.y) > maxD) continue;
+            float d = length(toR);
+            if (d > maxD) continue;
+            float along = dot(toR, mgFlow) / max(0.1, r);
+            float across = abs(dot(toR, mgPerp)) / max(0.1, r);
+            float dr = d / max(0.1, r);
+            float rip = sin(d * 10.5 - time * 3.8) * exp(-(d - r * 0.45) * 1.15) * smoothstep(0.18, 0.55, dr);
+            slope += normalize(toR + vec2(1e-4)) * rip * 0.14 * mangroveWater;
+            // Subtle directional current crescent & trailing wake against the submerged wood
+            float lace = smoothstep(0.32, 0.72, atlasB.g * 0.65 + atlasA.a * 0.45);
+            float frontHit = smoothstep(0.12, -0.65, along) * (1.0 - smoothstep(0.05, 0.45, abs(dr - 0.88))) * lace;
+            float trail = smoothstep(0.0, 0.45, along) * (1.0 - smoothstep(0.45, 2.1, along)) * exp(-pow(abs(across - (0.34 + max(0.0, along) * 0.25)) / 0.24, 2.0)) * lace;
+            mgRootFoam = max(mgRootFoam, (frontHit * 0.55 + trail * 0.42) * mangroveWater);
+          }
+        }
+      }
+
       if (boatWakeBubble > 0.001) {
         pigment = mix(pigment, vec3(0.14, 0.48, 0.46), boatWakeBubble * 0.64);
       }
@@ -603,7 +654,7 @@ export const oceanFragment = `
       oceanAlpha=1.-clearWindow*(1.-fresnel)*.94;
       above = mix(pigment, reflection, clamp(fresnel/max(.001,oceanAlpha),0.,1.));
       if (islandEmerald > 0.001 && range > 75.0) {
-        float farVis = smoothstep(75.0, 220.0, range);
+        float farVis = smoothstep(75.0, 220.0, range) * (1.0 - mangroveWater * 0.92);
         vec3 emeraldCol = mix(deepAtlantic * 1.15, vec3(0.014, 0.42, 0.44), islandEmerald);
         vec3 aquaShallow = vec3(0.055, 0.78, 0.68) * (0.92 + 0.24 * islandSand);
         vec3 haloCol = mix(emeraldCol, aquaShallow, clamp(islandShallow * 1.18, 0.0, 1.0));
@@ -804,6 +855,12 @@ export const oceanFragment = `
       }
 
       // Shaded volumetric foam lighting (crisp white in sun, clear moonlit silver-white at night)
+      // Calm sheltered mangrove estuary suppresses bright crashing ocean whitewater lines
+      if (mangroveWater > 0.001) {
+        foam *= mix(1.0, 0.14, mangroveWater);
+        foamThickness *= mix(1.0, 0.18, mangroveWater);
+        foam = max(foam, mgRootFoam * 0.85);
+      }
       float foamLight = clamp(dot(normal, sun) * 0.42 + 0.66, 0.48, 1.08);
       vec3 shadowFoam = mix(vec3(0.22, 0.32, 0.40), vec3(0.62, 0.75, 0.78), daylight);
       vec3 litFoam = mix(vec3(0.46, 0.57, 0.66), vec3(0.96, 0.99, 1.0), daylight);

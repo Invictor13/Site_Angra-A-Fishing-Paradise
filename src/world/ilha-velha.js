@@ -4,13 +4,17 @@ import soloSerapilheiraUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-se
 import soloBarroUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-barro-raizes.jpg';
 import soloMusgoUrl from '../../modelos/Ambientes/ilha-velha/mata/solo-musgo-humus.jpg';
 import soloTapeteUrl from '../../modelos/Ambientes/ilha-velha/mata/tapete-rasteiro.jpg';
+import seixosRioUrl from '../../modelos/Ambientes/ilha-velha/mata/seixos-rio.jpg';
+import mangueLamaUrl from '../../modelos/Ambientes/ilha-velha/mata/mangue-lama.jpg';
 import samples from '../../modelos/Ambientes/ilha-velha/3-Topografia/ilha-velha-2m.bin';
 import {bedVertex,installIslandHeight,noise} from './seabed-field.js';
 import {IslandCollision} from './collision.js';
 import {beachSand} from './beach-sand.js';
-import {carveLake,riverRows} from './ilha-velha-aguas.js';
+import {carveLake,createRiverWaterSampler,riverRows} from './ilha-velha-aguas.js';
 import {IslandForest} from './ilha-velha-mata.js';
 import {buildRiver} from './ilha-velha-rio.js';
+import {buildMangrove} from './ilha-velha-mangue.js';
+import {buildAdvancedFlora,EXTRA_TEXTURES} from './ilha-velha-flora-avancada.js';
 import {buildVillage,street} from './ilha-velha-vila.js';
 import {buildIslandRocks} from './ilha-velha-rochas.js';
 import {buildForestTrails} from './ilha-velha-trilhas.js';
@@ -449,6 +453,7 @@ export class IlhaVelha {
   constructor(scene,markers,collision){
     this.survey=islandSurvey(markers);
     this.forest=new IslandForest(scene,markers,this.survey);
+    this.waterAt=createRiverWaterSampler(this.forest);
     installIslandHeight(this.survey);
     this.scene=scene;
     this.collision=collision;
@@ -512,9 +517,10 @@ export class IlhaVelha {
         vec3 fColor=mix(fDark,fMid,smoothstep(.16,.45,toneSeed));
         fColor=mix(fColor,fLight,smoothstep(.44,.73,toneSeed));
         fColor=mix(fColor,fYellow,smoothstep(.65,.90,toneSeed)*smoothstep(.38,.78,cCanopy.g));
-        // Strong dappled crown micro-contrast (dark inter-canopy gaps vs sunlit treetops)
+        // Strong dappled crown micro-contrast + directional fake bump relief on distant forested slopes
         float canopyGrain=smoothstep(.18,.84,cCanopy.r*.58+cFine.r*.42);
-        fColor*=.44+1.14*canopyGrain;
+        float canopyBump=smoothstep(.25,.75,cCanopy.g-cFine.r*.45+sunAspect*.35);
+        fColor*=(.44+1.14*canopyGrain)*(.78+.38*canopyBump);
         // Warm Angra/Serra granite rock with bedding strata, dark vertical rainwater flutes & crevice AO (matches 3D rock kit).
         vec3 rShadow=vec3(.110,.102,.092);
         vec3 rMid=vec3(.245,.226,.202);
@@ -592,6 +598,12 @@ export class IlhaVelha {
         clay:loadSoil(soloBarroUrl),
         moss:loadSoil(soloMusgoUrl),
         carpet:loadSoil(soloTapeteUrl),
+        pebbles:loadSoil(seixosRioUrl),
+        mangroveMud:loadSoil(mangueLamaUrl),
+        sapeMusgo:loadSoil(EXTRA_TEXTURES.sapeMusgoUrl),
+        madeiraLimo:loadSoil(EXTRA_TEXTURES.madeiraLimoUrl),
+        granitoCracas:loadSoil(EXTRA_TEXTURES.granitoCracasUrl),
+        areiaMolhada:loadSoil(EXTRA_TEXTURES.areiaMolhadaUrl),
       };
     }
     this.detail=new MeshStandardMaterial({vertexColors:true});
@@ -604,8 +616,11 @@ export class IlhaVelha {
       shader.uniforms.soilClay={value:this.soilMaps?.clay??null};
       shader.uniforms.soilMoss={value:this.soilMaps?.moss??null};
       shader.uniforms.soilCarpet={value:this.soilMaps?.carpet??null};
+      shader.uniforms.riverPebblesTex={value:this.soilMaps?.pebbles??null};
+      shader.uniforms.mangroveMudTex={value:this.soilMaps?.mangroveMud??null};
       shader.uniforms.hasForestSoil={value:this.soilMaps?1:0};
       const sea=water.ocean.uniforms;
+      this.oceanUniforms=sea;
       Object.assign(shader.uniforms,{waterTime:sea.time,waterSea:sea.seaState,waterDay:sea.daylight,
         sandAtlas:water.beachAtlas(),siltPhoto:{value:maps.sand}});
       shader.uniforms.isleSea=sea.seaLevel;
@@ -617,7 +632,7 @@ export class IlhaVelha {
         uniform float isleSea,waterTime,waterSea,waterDay,waterGust;
         uniform sampler2D sandAtlas,siltPhoto;
         uniform sampler2D isle_sand,isle_sandNormal,isle_albedo,isle_normal,isle_arm;
-        uniform sampler2D soilLitter,soilClay,soilMoss,soilCarpet;
+        uniform sampler2D soilLitter,soilClay,soilMoss,soilCarpet,riverPebblesTex,mangroveMudTex;
         uniform float hasForestSoil;
         float ivSedHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
         float ivSedNoise(vec2 p){vec2 g=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ivSedHash(g),ivSedHash(g+vec2(1.,0.)),f.x),mix(ivSedHash(g+vec2(0.,1.)),ivSedHash(g+1.),f.x),f.y);}
@@ -702,7 +717,50 @@ export class IlhaVelha {
           forestWet=plants*(1.-inVillage)*smoothstep(0.42,0.84,mossW*0.55+clayW*0.45)*0.30;
         }
         vec3 surface=dry*beach+granite*cliff+scrub*plants;
-        diffuseColor.rgb=mix(diffuseColor.rgb,surface,fadeNear);
+        // === PHOTOREALISTIC MANGROVE MUDFLAT covering almost the ENTIRE beach bay (only a tiny sand strip left!) ===
+        float mFade=1.-smoothstep(240.,420.,length(vViewPosition));
+        float mNoise=ivSedNoise(q.xz*0.14+vec2(2.3,1.1))*0.62+ivSedNoise(q.xz*0.42-vec2(0.8,3.4))*0.38;
+        float inMangrove=smoothstep(48.,60.,sU)*(1.-smoothstep(140.,158.,sU))
+          *smoothstep(162.,172.,sV)*(1.-smoothstep(222.,236.,sV))
+          *(1.-smoothstep(2.8,5.8,heightAbove));
+        float mudMask=clamp(inMangrove*smoothstep(0.02,0.34,mNoise+0.48),0.,1.);
+        vec2 mudUV=q.xz*0.34;
+        vec3 mudPhoto=hasForestSoil>0.5?texture2D(mangroveMudTex,mudUV).rgb:vec3(0.14,0.11,0.08);
+        float mudLum=dot(mudPhoto,vec3(0.3,0.55,0.15));
+        float puddleMask=mudMask*smoothstep(0.26,0.44,mudLum)*(1.-smoothstep(0.65,2.2,heightAbove));
+        vec3 mudBase=mix(surface,mudPhoto,mudMask*0.99);
+        // Subtle filtered canopy shade (dappled shade) across mangrove mudflat without shadow-map overhead!
+        float mDapple=smoothstep(0.30,0.78,ivSedNoise(q.xz*0.20+vec2(1.4,3.8))*0.65+ivSedNoise(q.xz*0.52-vec2(2.1,0.7))*0.35);
+        mudBase*=mix(1.,mix(0.64,1.12,mDapple),mudMask*0.85);
+
+        // === NATURAL MULTI-SOIL RIVERBED & BANKS (NEVER harsh pebbles crawling up dry cliffs!) ===
+        float riverCorr=smoothstep(126.,142.,sU)*(1.-smoothstep(240.,268.,sU))
+          *smoothstep(184.,194.,sV)*(1.-smoothstep(222.,234.,sV));
+        float riverSlopeOk=smoothstep(0.76,0.96,N.y);
+        float inLowBed=riverCorr*(1.-smoothstep(2.6,6.4,heightAbove))*riverSlopeOk;
+        float soilMixA=ivSedNoise(q.xz*0.15+vec2(4.1,2.2));
+        float soilMixB=ivSedNoise(q.xz*0.34-vec2(1.7,5.3));
+        float pebbleZone=clamp(inLowBed*(1.-mudMask)*smoothstep(0.25,0.78,soilMixA*0.65+soilMixB*0.35),0.,1.);
+        vec2 pebUV=q.xz*0.24;
+        vec3 pebCol=hasForestSoil>0.5?texture2D(riverPebblesTex,pebUV).rgb:vec3(0.35,0.33,0.28);
+        vec3 riverClay=hasForestSoil>0.5?texture2D(soilClay,q.xz*0.32).rgb*vec3(0.62,0.56,0.46):vec3(0.28,0.22,0.16);
+        vec3 riverLitter=hasForestSoil>0.5?texture2D(soilLitter,q.xz*0.36).rgb*vec3(0.76,0.72,0.60):vec3(0.26,0.22,0.15);
+        vec3 riverMoss=hasForestSoil>0.5?texture2D(soilMoss,q.xz*0.28).rgb*vec3(0.62,0.72,0.46):vec3(0.14,0.19,0.09);
+        vec3 bedBlend=mix(riverClay,pebCol*0.80,smoothstep(0.30,0.75,soilMixA));
+        bedBlend=mix(bedBlend,riverLitter,smoothstep(0.55,0.88,soilMixB)*0.42);
+        mudBase=mix(mudBase,bedBlend,inLowBed*(1.-mudMask)*0.86);
+
+        float inRiverBank=smoothstep(118.,136.,sU)*(1.-smoothstep(248.,270.,sU))
+          *smoothstep(178.,190.,sV)*(1.-smoothstep(228.,244.,sV))
+          *(1.-smoothstep(5.5,14.5,heightAbove));
+        float bankMask=clamp(inRiverBank*(1.-pebbleZone)*(1.-mudMask)*smoothstep(0.18,0.72,mNoise*0.7+grit*0.5+N.y*0.25),0.,1.);
+        vec3 wetBankCol=mix(mix(riverClay,riverLitter,soilMixB),riverMoss,smoothstep(0.25,0.75,soilMixA)*0.75);
+        mudBase=mix(mudBase,wetBankCol,bankMask*0.78);
+        // Wetline darkening & slickness hugging the waterline (~0.65m above bed/pool) and waterfall splash walls
+        float riverWetline=inRiverBank*(1.-smoothstep(0.25,2.65,heightAbove))*smoothstep(0.25,0.85,N.y+0.25);
+        mudBase*=mix(1.,0.62,riverWetline*0.68);
+        mudBase*=mix(1.,0.68,inRiverBank*(1.-inLowBed)*(1.-smoothstep(0.5,4.8,heightAbove))*0.45);
+        diffuseColor.rgb=mix(diffuseColor.rgb,mudBase,max(fadeNear,max(mudMask*mFade,inLowBed*0.86)));
         vec2 sA=texture2D(isle_sandNormal,uvSand).xy*2.-1.;
         vec2 sB=texture2D(isle_sandNormal,mat2(.78,.62,-.62,.78)*q.xz*1.92+vec2(.37,.61)).xy*2.-1.;
         vec2 s=sA*.62+sB*.38;
@@ -710,11 +768,26 @@ export class IlhaVelha {
         vec2 b=texture2D(isle_normal,top).xy*2.-1.;
         vec2 c=texture2D(isle_normal,front).xy*2.-1.;
         vec3 bump=w.x*vec3(0.,a.y,a.x)+w.y*vec3(b.x,0.,b.y)+w.z*vec3(c,0.);
-        bump=bump*(cliff*.9+plants*.68)+vec3(s.x,0.,s.y)*(.88*beach-.46*wet)+vec3(.18,0.,1.)*(ridge+sandBumpDune)*beach;
-        normal=mat3(viewMatrix)*normalize(N+fadeNear*(bump-N*dot(N,bump)));
+        // Crisp noise-free photo-locked 3D bump (no double-texture blur or sparkly sand bleed!)
+        vec3 mudBump=vec3(0.);
+        if(mudMask>0.01 && hasForestSoil>0.5){
+          float mR=dot(texture2D(mangroveMudTex,mudUV+vec2(0.004,0.)).rgb,vec3(0.3,0.55,0.15));
+          float mD=dot(texture2D(mangroveMudTex,mudUV+vec2(0.,0.004)).rgb,vec3(0.3,0.55,0.15));
+          mudBump=clamp(vec3(mudLum-mR,0.,mudLum-mD)*10.5,-0.65,0.65)*mudMask;
+        }
+        vec3 pebBump=vec3(0.);
+        if(pebbleZone>0.01 && hasForestSoil>0.5){
+          float pC=dot(pebCol,vec3(0.3,0.55,0.15));
+          float pR=dot(texture2D(riverPebblesTex,pebUV+vec2(0.005,0.)).rgb,vec3(0.3,0.55,0.15));
+          float pD=dot(texture2D(riverPebblesTex,pebUV+vec2(0.,0.005)).rgb,vec3(0.3,0.55,0.15));
+          pebBump=clamp(vec3(pC-pR,0.,pC-pD)*9.5,-0.6,0.6)*pebbleZone;
+        }
+        float sandOnly=beach*(1.-mudMask)*(1.-inLowBed);
+        bump=bump*(cliff*.9+plants*.68)*(1.-mudMask)+mudBump+pebBump+vec3(s.x,0.,s.y)*(.88*sandOnly-.46*wet*(1.-mudMask))+vec3(.18,0.,1.)*(ridge+sandBumpDune)*sandOnly;
+        normal=mat3(viewMatrix)*normalize(N+max(fadeNear,max(mudMask*mFade,inLowBed))*(bump-N*dot(N,bump)));
         vec2 arm=texture2D(isle_arm,top).rg;
         diffuseColor.rgb*=1.-fadeNear*cliff*.45*(1.-arm.r);
-        roughnessFactor=mix(1.,.89-.71*wet-forestWet+cliff*(mix(arm.g,.29,wash)-.89),fadeNear);
+        roughnessFactor=mix(1.,.89-.71*wet-forestWet-mudMask*0.42-puddleMask*0.38-pebbleZone*0.52-riverWetline*0.44+cliff*(mix(arm.g,.29,wash)-.89),max(fadeNear,max(mudMask*mFade,inLowBed)));
       `);
     };
   }
@@ -740,8 +813,8 @@ export class IlhaVelha {
           if(this.river.collider){const idx=this.collision.islands.indexOf(this.river.collider);if(idx>=0)this.collision.islands.splice(idx,1);}
           this.river.removeFromParent();
           for(const mesh of this.river.children){
-            mesh.geometry.dispose();
-            mesh.material.dispose();
+            mesh.geometry?.dispose();
+            mesh.material?.dispose();
             mesh.dispose?.();
           }
           this.river=null;
@@ -749,6 +822,8 @@ export class IlhaVelha {
         if(this.atmosphere){this.atmosphere.removeFromParent();this.atmosphere.dispose();this.atmosphere=null;}
         if(this.rocks){this.rocks.dispose();this.rocks=null;}
         if(this.trails){this.trails.removeFromParent();this.trails.dispose();this.trails=null;}
+        if(this.mangrove){this.mangrove.removeFromParent();this.mangrove.dispose();this.mangrove=null;}
+        if(this.extraFlora){this.extraFlora.removeFromParent();this.extraFlora.dispose();this.extraFlora=null;}
         this.forest.clear(this.tiles);
         for(const tile of this.tiles){
           if(tile.collider)this.collision.islands.splice(this.collision.islands.indexOf(tile.collider),1);
@@ -776,8 +851,10 @@ export class IlhaVelha {
     }
     queue.sort((a,b)=>a.d-b.d);
     let processed=0;
+    let anySeeded=false;
     for(const {tile,d,step} of queue){
-      if(d>=84 && processed>=(preload?6:1))break;
+      // Spread preload tiles across frames (4/frame) so CSS wind animations stay silky 60 FPS!
+      if(d>=84 && processed>=(preload?4:1))break;
       processed++;
       if(tile.mesh){
         tile.mesh.removeFromParent();
@@ -833,7 +910,7 @@ export class IlhaVelha {
           }
         }
       }
-      if(!tile.plants)this.forest.seed(tile);
+      if(!tile.plants){this.forest.seed(tile);anySeeded=true;}
       this.loaded=true;
       this.scene.add(tile.mesh);
       if(step===1 && tile.mesh.geometry.index.count && !tile.collider){
@@ -843,19 +920,26 @@ export class IlhaVelha {
       }
     }
     this.ready=close && pending===0;
-    if(this.ready && !this.village && villageRange<565){
+    // Stagger heavy world module construction (max 1 per frame!) to eliminate sudden frame freezes
+    let builtThisFrame=false;
+    // Build at most 1 heavy subsystem per frame even during preload so animations never freeze!
+    const allowBuild=()=>!builtThisFrame;
+    if(this.ready && !this.village && (preload || villageRange<565)){
       this.village=buildVillage(this.forest,this.photos);
       this.scene.add(this.village.root);
       this.collision.islands.push(this.village.collider);
+      builtThisFrame=true;
     }
     if(this.village){
       this.village.root.visible=this.ready && !underwater;
       this.village.detail(Math.hypot(villageRange,eye.y-this.level),time,hour,eye);
     }
-    if(this.ready && !this.river){
-      this.river=buildRiver(this.forest,this.maps);
+    if(allowBuild() && this.ready && !this.river){
+      this.river=buildRiver(this.forest,this.maps,this.soilMaps);
       this.scene.add(this.river);
       if(this.river.collider)this.collision.islands.push(this.river.collider);
+      this.rendererRef?.compileAsync?.(this.scene,camera)?.catch?.(()=>{});
+      builtThisFrame=true;
     }
     if(this.river){
       this.river.visible=this.ready && !underwater;
@@ -867,22 +951,44 @@ export class IlhaVelha {
       this.atmosphere.visible=this.ready && !underwater;
       if(this.atmosphere.visible)this.atmosphere.tick(time,daylight,eye);
     }
-    if(this.ready && !this.rocks){
+    if(allowBuild() && this.ready && !this.rocks){
       this.rocks=buildIslandRocks(this.forest,this.photos,this.level);
       this.scene.add(this.rocks);
+      builtThisFrame=true;
     }
     if(this.rocks){
       this.rocks.visible=this.ready && !underwater;
     }
-    if(this.ready && !this.trails){
+    if(allowBuild() && this.ready && !this.trails){
       this.trails=buildForestTrails(this.forest,this.maps);
       this.scene.add(this.trails);
+      builtThisFrame=true;
     }
     if(this.trails){
       this.trails.visible=this.ready && !underwater;
       if(this.trails.visible)this.trails.tick(time,daylight,eye);
     }
-    this.forest.update(this.tiles,eye,this.ready && !underwater);
+    if(allowBuild() && this.ready && !this.mangrove){
+      this.mangrove=buildMangrove(this.forest,this.maps,this.oceanUniforms?.tide??null);
+      this.scene.add(this.mangrove);
+      this.rendererRef?.compileAsync?.(this.scene,camera)?.catch?.(()=>{});
+      builtThisFrame=true;
+    }
+    if(this.mangrove){
+      if(this.ready && !underwater)this.mangrove.tick(time,daylight,eye,this.oceanUniforms);
+      else this.mangrove.visible=false;
+    }
+    if(allowBuild() && this.ready && !this.extraFlora){
+      this.extraFlora=buildAdvancedFlora(this.forest);
+      this.scene.add(this.extraFlora);
+      builtThisFrame=true;
+    }
+    if(this.extraFlora){
+      if(this.ready && !underwater)this.extraFlora.tick(time,daylight,eye);
+      else this.extraFlora.visible=false;
+    }
+    this.forest.update(this.tiles,eye,this.ready && !underwater,anySeeded || preload,time,daylight,hour,camera);
+    this.allLoaded=Boolean(this.ready && this.village && this.river && this.rocks && this.trails && this.mangrove && this.extraFlora);
     this.horizon.visible=!underwater && !this.ready && distance<2850;
     for(const tile of this.tiles)if(tile.mesh)tile.mesh.visible=this.ready && !underwater;
   }
