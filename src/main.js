@@ -47,6 +47,7 @@ import { DiveHabitats } from './world/dive-habitats.js';
 import { loadFishSchool } from './world/fish-school.js';
 import { Rain } from './world/rain.js';
 import { Weather } from './world/weather.js';
+import { installVisualPolish } from './world/visual-polish.js';
 
 const canvas = document.getElementById('viewport');
 const hud = createHud();
@@ -60,6 +61,7 @@ const reportBoot = async (percent, stage) => {
 async function start() {
   await reportBoot(66, 'Desempacotando ilha do Bonfim e embarcação…');
   const { scene, camera, renderer, lighting, adjustResolution, finishFrame } = createView(canvas);
+  const visualPolish = installVisualPolish({ renderer, scene, camera, lighting });
   const [bonfim, gear, school, boatModel, photos] = await Promise.all([
     loadBonfim(scene, renderer.capabilities.getMaxAnisotropy()), loadFishingGear(scene, camera), loadFishSchool(scene), loadBoat(scene),
     loadChapelPhotos(renderer.capabilities.getMaxAnisotropy()).catch(error=>{
@@ -894,6 +896,7 @@ const tmpDiveCol=new Color();
     chapel.illuminate(weather.uniforms.daylight.value, activeCamera.position);
     if (mode === 'tour') autoTour.beginRender();
     const _tMir0 = performance.now();
+    visualPolish.update(dt, activeCamera);
     mirror.update(renderer,activeCamera,now);
     const _mirrorMs = performance.now() - _tMir0;
     if(ocean.uniforms.immersed.value>.34)preview.queue.length=0;
