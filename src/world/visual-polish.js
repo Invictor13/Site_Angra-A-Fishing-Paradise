@@ -65,11 +65,11 @@ export function installVisualPolish({ renderer, scene, camera, lighting, waterY 
 
   // 2) Color grade: subtle saturation/contrast lift over the ACES output.
   //    CSS filter on the canvas is GPU-composited and toggleable.
-  renderer.domElement.style.filter = 'saturate(1.07) contrast(1.03)';
+  if (!limited) renderer.domElement.style.filter = 'saturate(1.07) contrast(1.03)'; // full-screen CSS filter compositing is costly on mobile GPUs
 
   // 3) Environment light from a procedural sky (PMREM), low intensity so the
   //    stylized look survives; standard materials get envMapIntensity capped.
-  import('three').then(({ PMREMGenerator }) => {
+  if (!limited) import('three').then(({ PMREMGenerator }) => {
     try {
       const sky = new Scene();
       const geo = new SphereGeometry(50, 16, 12);
@@ -240,14 +240,14 @@ export function installVisualPolish({ renderer, scene, camera, lighting, waterY 
       // then occasionally, chunked by the traverse itself being one pass.
       scanTimer -= dt;
       if (scanTimer <= 0) {
-        scanTimer = 12;
+        scanTimer = limited ? 30 : 12;
         scene.traverse(obj => {
           const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
           for (const m of mats) polishMaterial(m, `${obj.name ?? ''} ${m.name ?? ''}`);
         });
       }
       cullTimer -= dt;
-      if (cullTimer <= 0) { cullTimer = .8; distanceCull(cam); }
+      if (cullTimer <= 0) { cullTimer = limited ? 2.5 : .8; distanceCull(cam); }
 
       // Hour-of-day grade: exposure follows sun height subtly.
       const sunY = lighting?.sun?.position?.y ?? 34;

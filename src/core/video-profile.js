@@ -46,12 +46,21 @@ export function renderProfile(search = '', hardware = {}, savedMode = null) {
   const fullHD = rawMode === '1080p';
   const weakHardware = (hardware?.deviceMemory && hardware.deviceMemory <= 4) ||
     (hardware?.hardwareConcurrency && hardware.hardwareConcurrency <= 4);
+  // Phones/tablets: a modern phone reports 8 cores and >4 GB, so the old
+  // weak-hardware test let it default to Maxima (1440p budget, MSAA, 2048px
+  // shadows, unlimited textures, full visual polish) and it crawled.
+  // Touch-first devices with a phone/tablet-sized screen now default to
+  // Mediana (Leve when also weak). Explicit ?modo=/saved choice still wins,
+  // so Victor can force Maxima on the phone from video settings.
+  const touchFirst = hardware?.coarsePointer === true ||
+    ((hardware?.maxTouchPoints ?? 0) > 0 && (hardware?.screenMin ?? Infinity) <= 1024);
+  const mobile = touchFirst && (hardware?.screenMin ?? 0) <= 1024;
 
   let quality;
   if (fullHD || rawMode === 'maxima') quality = 'maxima';
   else if (rawMode === 'mediana') quality = 'mediana';
   else if (rawMode === 'leve') quality = 'leve';
-  else quality = weakHardware ? 'mediana' : 'maxima';
+  else quality = mobile ? (weakHardware ? 'leve' : 'mediana') : weakHardware ? 'mediana' : 'maxima';
 
   const light = quality === 'leve';
   const limited = !fullHD && quality !== 'maxima';
@@ -62,5 +71,6 @@ export function renderProfile(search = '', hardware = {}, savedMode = null) {
     fullHD,
     budget: fullHD ? 1920 * 1080 : light ? 960 * 540 : limited ? 1280 * 720 : 2560 * 1440,
     textureLimit: light ? 1024 : limited ? 1536 : Infinity,
+    mobile,
   };
 }

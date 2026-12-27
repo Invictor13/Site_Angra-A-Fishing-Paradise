@@ -182,11 +182,14 @@ export function shoreVisibility(model){
 }
 
 export function createView(canvas) {
-  const {quality,limited,light,fullHD,budget,textureLimit}=renderProfile(location.search,navigator,readSavedVideoMode());
+  const hardware={deviceMemory:navigator.deviceMemory,hardwareConcurrency:navigator.hardwareConcurrency,
+    maxTouchPoints:navigator.maxTouchPoints,screenMin:Math.min(screen.width||innerWidth,screen.height||innerHeight),
+    coarsePointer:matchMedia?.('(pointer: coarse)')?.matches===true};
+  const {quality,limited,light,fullHD,budget,textureLimit,mobile}=renderProfile(location.search,hardware,readSavedVideoMode());
   const smaa=new URLSearchParams(location.search).get('aa')==='smaa';
   const renderer = new WebGLRenderer({ canvas, antialias: !limited && !smaa, powerPreference: 'high-performance' });
   const finishFrame=smaa?createSmaa(renderer):null;
-  renderer.userData={quality,limited,light,textureLimit:Math.min(renderer.capabilities.maxTextureSize,textureLimit)};
+  renderer.userData={quality,limited,light,mobile,textureLimit:Math.min(renderer.capabilities.maxTextureSize,textureLimit)};
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
@@ -233,6 +236,8 @@ export function createView(canvas) {
   }
 
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', ()=>setTimeout(resize,60));
+  visualViewport?.addEventListener('resize', resize);
   resize();
   return { renderer, scene, camera, adjustResolution, finishFrame, lighting: { sun, ambient } };
 }

@@ -264,6 +264,7 @@ const tmpDiveCol=new Color();
     elapsed = 0;
   }, applyTouchMode);
   touchControls = new TouchControls(input);
+  touchControls.onExitFlight = () => pause();
   let mealView=null;
   story.connect({
     reset(){boat.reset();fishing.reset();hud.select(0);gear.hide()},
