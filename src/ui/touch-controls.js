@@ -20,6 +20,10 @@ export class TouchControls {
     this.anchorBtn = document.getElementById('touch-boat-anchor');
     this.anchorText = document.getElementById('touch-boat-anchor-text');
     this.exitBoatBtn = document.getElementById('touch-boat-exit');
+    this.flightUpBtn = document.getElementById('touch-flight-up');
+    this.flightDownBtn = document.getElementById('touch-flight-down');
+    this.flightExitBtn = document.getElementById('touch-flight-exit');
+    this.onExitFlight = null;
 
     this.enabled = Boolean(input.touchUi);
     this.stickPointer = null;
@@ -168,6 +172,18 @@ export class TouchControls {
     bindTap(this.exitBoatBtn, 'KeyX');
     bindTap(this.fishCancelBtn, 'Secondary');
     bindHold(this.jumpBtn, 'Space', () => true);
+    bindHold(this.flightUpBtn, 'Space', () => true);
+    bindHold(this.flightDownBtn, 'KeyC', () => true);
+    if (this.flightExitBtn) {
+      this.flightExitBtn.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.enabled || !this.input.active) return;
+        this.releaseAll();
+        this.onExitFlight?.();
+      });
+      this.flightExitBtn.addEventListener('click', event => event.stopPropagation());
+    }
     bindHold(this.diveBtn, 'KeyC', () => true);
     bindHold(
       this.fishPrimaryBtn,
@@ -178,12 +194,28 @@ export class TouchControls {
 
   sync({ mode, interaction, player, boat, dive, fishing, slot }) {
     if (!this.root) return;
-    const active = this.enabled && mode === 'play';
+    const active = this.enabled && (mode === 'play' || mode === 'flight');
     this.root.hidden = !active;
     if (!active) {
       this.releaseAll();
       return;
     }
+    if (mode === 'flight') {
+      // Free flight on touch: same joystick moves (push to the edge to
+      // sprint), dragging the rest of the screen looks around (canvas
+      // pointer handler in Input), Subir/Descer hold for vertical, and
+      // Sair do voo returns to the menu. Hide every play-mode button.
+      for (const btn of [this.interactBtn, this.fishPrimaryBtn, this.fishCancelBtn,
+        this.photoBtn, this.anchorBtn, this.exitBoatBtn, this.lampBtn,
+        this.diveBtn, this.jumpBtn]) if (btn) btn.hidden = true;
+      if (this.flightUpBtn) this.flightUpBtn.hidden = false;
+      if (this.flightDownBtn) this.flightDownBtn.hidden = false;
+      if (this.flightExitBtn) this.flightExitBtn.hidden = false;
+      return;
+    }
+    if (this.flightUpBtn) this.flightUpBtn.hidden = true;
+    if (this.flightDownBtn) this.flightDownBtn.hidden = true;
+    if (this.flightExitBtn) this.flightExitBtn.hidden = true;
 
     const session = fishing?.session;
     const rodActive = Boolean(session?.controlsRod);
